@@ -13,7 +13,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      SONVEIL_KEYSTORE: ${{ runner.temp }}/sonveil-release.jks
       SONVEIL_STORE_PASSWORD: ${{ secrets.SONVEIL_STORE_PASSWORD }}
       SONVEIL_KEY_ALIAS: ${{ secrets.SONVEIL_KEY_ALIAS }}
       SONVEIL_KEY_PASSWORD: ${{ secrets.SONVEIL_KEY_PASSWORD }}
@@ -41,7 +40,9 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.SONVEIL_KEYSTORE_BASE64 }}
         run: |
           umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$SONVEIL_KEYSTORE"
+          KEYFILE="$RUNNER_TEMP/sonveil-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYFILE"
+          echo "SONVEIL_KEYSTORE=$KEYFILE" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
         run: ./gradlew --no-daemon :app:assembleRelease
@@ -91,4 +92,5 @@ jobs:
 
       - name: Remove release keystore
         if: always()
-        run: rm -f "$SONVEIL_KEYSTORE" || true
+        run: |
+          if [ -n "${SONVEIL_KEYSTORE:-}" ]; then rm -f "$SONVEIL_KEYSTORE"; fi
