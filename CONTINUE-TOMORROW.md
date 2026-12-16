@@ -77,8 +77,7 @@ Local captures/logs: `/tmp/sonveil-p0-phone/` (may be ephemeral). Do not upload 
 
 ## Release guardrails
 
-- Release builds remain unsigned in Gradle; sign privately with the existing Sonveil certificate and verify it against the preceding GitHub APK.
-- Use a clean clone of the committed release revision (not a worktree) so embedded version-control metadata matches the tag. Follow the CPU-count settings documented in `docs/fdroid-submission.md`.
-- Publish signed APK and SHA256SUMS to GitHub Releases, plus versioned changelog, release notes, Fastlane changelog, and updated local F-Droid recipe. No private keys/passwords in Git, notes, terminal output, or release assets.
-- Existing F-Droid submission/reproducibility reports describe earlier releases. Do not claim new reproducibility or F-Droid publication without running its verification.
+- Releases are built and signed by GitHub Actions (`.github/workflows/android-release.yml`); the signing keystore and passwords live only in repository secrets.
+- Push a `vX.Y.Z` tag that matches `versionName`; the workflow builds `app-release.apk`, verifies its signature, and uploads the APK and `SHA256SUMS` to the GitHub Release.
+- Local release builds stay unsigned unless the release environment variables are set; never commit keys, passwords, or signing material.
 - Preserve ReplayGain, DVC, EQ/session behavior, authenticated artwork, and account-scoped storage. Unfinished P1 work is not advertised as shipped.

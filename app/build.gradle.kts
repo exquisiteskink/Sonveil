@@ -5,6 +5,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val releaseKeystorePath = System.getenv("SONVEIL_KEYSTORE")
+val releaseStorePassword = System.getenv("SONVEIL_STORE_PASSWORD")
+val releaseKeyAlias = System.getenv("SONVEIL_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("SONVEIL_KEY_PASSWORD")
+val hasReleaseSigning = listOf(
+    releaseKeystorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() } && java.io.File(releaseKeystorePath!!).isFile
+
 android {
     namespace = "app.sonveil.music"
     compileSdk = 35
@@ -14,32 +25,31 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 37
-        versionName = "1.3.17"
+        versionCode = 38
+        versionName = "1.3.18"
         vectorDrawables.useSupportLibrary = true
     }
 
     signingConfigs {
-        create("test") {
-            storeFile = rootProject.file("keystore/debug.jks")
-            storePassword = "REDACTED"
-            keyAlias = "auralis"
-            keyPassword = "REDACTED"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = if (rootProject.file("keystore/debug.jks").isFile) {
-                signingConfigs.getByName("test")
-            } else {
-                signingConfigs.getByName("debug")
-            }
             applicationIdSuffix = ""
             isMinifyEnabled = false
         }
         release {
-            // Release signing must be supplied privately, never with the shared test key.
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
