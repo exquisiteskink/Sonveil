@@ -24,6 +24,7 @@ import app.sonveil.music.ui.components.ScreenTopBar
 import app.sonveil.music.ui.components.SectionHeader
 import app.sonveil.music.ui.components.SongRow
 import app.sonveil.music.ui.theme.LocalClient
+import app.sonveil.music.ui.theme.LocalContainer
 import app.sonveil.music.ui.theme.LocalPalette
 import app.sonveil.music.ui.theme.LocalPlayerContentInset
 import app.sonveil.music.ui.theme.LocalPlayer
@@ -35,11 +36,13 @@ fun FavoritesScreen(
     onArtist: (String) -> Unit,
 ) {
     val client = LocalClient.current
+    val container = LocalContainer.current
     val player = LocalPlayer.current
     val p = LocalPalette.current
     var starred by remember { mutableStateOf(Starred2()) }
     LaunchedEffect(Unit) {
-        starred = suspendRunCatching { client.getStarred() }.getOrDefault(Starred2())
+        val loaded = suspendRunCatching { client.getStarred() }.getOrDefault(Starred2())
+        starred = loaded.copy(album = container.albums.groupForDisplay(loaded.album))
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalPlayerContentInset.current)) {
         item { ScreenTopBar("Favorites", onBack) }

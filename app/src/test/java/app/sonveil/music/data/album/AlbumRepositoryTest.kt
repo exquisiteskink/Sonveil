@@ -1,0 +1,126 @@
+package app.sonveil.music.data.album
+
+import app.sonveil.music.data.auth.StoredCredentials
+import app.sonveil.music.data.remote.AlbumID3
+import app.sonveil.music.data.remote.SubsonicClient
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AlbumRepositoryTest {
+    private fun albumResponse(id: String, name: String, artist: String, mb: String, songs: String): String =
+        """{"subsonic-response":{"status":"ok","version":"1.16.1","album":{
+            "id":"$id","name":"$name","artist":"$artist","artistId":"ar1","musicBrainzId":"$mb",
+            "songCount":2,"duration":200,"song":[$songs]
+        }}}"""
+
+    private fun song(id: String, title: String, albumId: String, track: Int, duration: Int = 100): String =
+        """{"id":"$id","title":"$title","artist":"Artist","artistId":"ar1","albumId":"$albumId","album":"Album","discNumber":1,"track":$track,"duration":$duration}"""
+
+    private fun album(id: String): AlbumID3 = AlbumID3(
+        id = id, name = "Album", artist = "Artist", artistId = "ar1", musicBrainzId = "mb-1",
+        songCount = 2, duration = 200,
+    )
+
+    private fun serve(server: MockWebServer, responses: Map<String, MockResponse>) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val id = request.requestUrl?.queryParameter("id")
+                return responses[id] ?: MockResponse().setResponseCode(500)
+            }
+        }
+    }
+
+    private fun clientFor(server: MockWebServer, username: String = "user"): SubsonicClient {
+        val client = SubsonicClient()
+        client.credentials = StoredCredentials(server.url("/").toString(), username, "password", allowInsecureLanHttp = true)
+        return client
+    }
+
+    @Test fun loadsAllGroupMembersAndDedupesSharedSongs() = runBlocking {
+        MockWebServer().use { server ->
+            serve(server, mapOf(
+                "a1" to MockResponse().setBody(albumResponse(
+                    "a1", "Album", "Artist", "mb-1",
+                    listOf(song("s1", "One", "a1", 1), song("s2", "Two", "a1", 2)).joinToString(","),
+                )),
+                "a2" to MockResponse().setBody(albumResponse(
+                    "a2", "Album", "Artist", "mb-1",
+                    listOf(song("s2", "Two", "a2", 2), song("s3", "Three", "a2", 3)).joinToString(","),
+                )),
+            ))
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            val display = repo.groupForDisplay(listOf(album("a1"), album("a2")))
+            assertEquals(1, display.size)
+            assertEquals(2, repo.groupForAlbum("a2")?.albums?.size)
+
+            val detail = repo.loadAlbumGroup("a2")
+            assertEquals(listOf("a1", "a2"), detail.memberAlbumIds)
+            assertEquals(listOf("s1", "s2", "s3"), detail.album.song.map { it.id })
+            assertEquals(3, detail.album.songCount)
+            assertEquals(300, detail.album.duration)
+            assertFalse(detail.incomplete)
+            assertEquals(setOf("a1", "a2"), setOf(
+                server.takeRequest().requestUrl?.queryParameter("id"),
+                server.takeRequest().requestUrl?.queryParameter("id"),
+            ))
+        }
+    }
+
+    @Test fun partialMemberFailureReportsIncompleteAlbum() = runBlocking {
+        MockWebServer().use { server ->
+            serve(server, mapOf(
+                "a1" to MockResponse().setBody(albumResponse(
+                    "a1", "Album", "Artist", "mb-1", song("s1", "One", "a1", 1),
+                )),
+                "a2" to MockResponse().setResponseCode(500),
+            ))
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            repo.groupForDisplay(listOf(album("a1"), album("a2")))
+
+            val detail = repo.loadAlbumGroup("a1")
+            assertEquals(listOf("s1"), detail.album.song.map { it.id })
+            assertEquals(listOf("a2"), detail.failedAlbumIds)
+            assertTrue(detail.incomplete)
+        }
+    }
+
+    @Test fun allMembersFailingThrows() = runBlocking {
+        MockWebServer().use { server ->
+            serve(server, emptyMap())
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            var threw = false
+            try {
+                repo.loadAlbumGroup("missing")
+            } catch (_: Exception) {
+                threw = true
+            }
+            assertTrue(threw)
+        }
+    }
+
+    @Test fun groupingIndexIsClearedWhenAccountChanges() {
+        MockWebServer().use { server ->
+            server.start()
+            val client = clientFor(server, "first")
+            val repo = AlbumRepository(client)
+            repo.groupForDisplay(listOf(album("a1")))
+            repo.groupForDisplay(listOf(album("a1"), album("a2")))
+            assertEquals(2, repo.groupForAlbum("a1")?.albums?.size)
+            client.credentials = StoredCredentials(
+                server.url("/").toString(), "second", "password", allowInsecureLanHttp = true,
+            )
+            repo.groupForDisplay(listOf(album("a1")))
+            assertEquals(1, repo.groupForAlbum("a1")?.albums?.size)
+        }
+    }
+}

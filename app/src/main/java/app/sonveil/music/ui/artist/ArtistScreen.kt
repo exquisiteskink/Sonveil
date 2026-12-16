@@ -76,7 +76,8 @@ fun ArtistScreen(
     onArtist: (String) -> Unit,
 ) {
     val client = LocalClient.current
-    val metadata = LocalContainer.current.metadata
+    val container = LocalContainer.current
+    val metadata = container.metadata
     val player = LocalPlayer.current
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
@@ -95,7 +96,7 @@ fun ArtistScreen(
         popularLoading = true
         try {
             val a = client.getArtist(artistId)
-            artist = a
+            artist = a.copy(album = container.albums.groupForDisplay(a.album))
             coroutineScope {
                 launch {
                     popular = suspendRunCatching {
@@ -165,7 +166,9 @@ fun ArtistScreen(
                     when {
                         popular.isNotEmpty() -> player.play(popular, 0)
                         current.album.isNotEmpty() -> scope.launch {
-                            val songs = suspendRunCatching { client.getAlbum(current.album.first().id).song }.getOrDefault(emptyList())
+                            val songs = suspendRunCatching {
+                                container.albums.loadAlbumGroup(current.album.first().id).album.song
+                            }.getOrDefault(emptyList())
                             if (songs.isNotEmpty()) player.play(songs, 0)
                         }
                     }
@@ -298,6 +301,7 @@ fun ArtistAlbumsScreen(
     onAlbum: (String) -> Unit,
 ) {
     val client = LocalClient.current
+    val container = LocalContainer.current
     val p = LocalPalette.current
     var albums by remember(artistId) { mutableStateOf<List<AlbumID3>>(emptyList()) }
     var loading by remember(artistId) { mutableStateOf(true) }
@@ -305,7 +309,9 @@ fun ArtistAlbumsScreen(
     var retry by remember(artistId) { mutableIntStateOf(0) }
     LaunchedEffect(artistId, retry) {
         loading = true
-        val result = readKeeping(albums) { client.getArtist(artistId).album }
+        val result = readKeeping(albums) {
+            container.albums.groupForDisplay(client.getArtist(artistId).album)
+        }
         albums = result.value.orEmpty(); error = result.error; loading = false
     }
 

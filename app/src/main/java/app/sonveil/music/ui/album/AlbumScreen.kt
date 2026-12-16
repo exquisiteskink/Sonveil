@@ -36,10 +36,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.sonveil.music.data.remote.AlbumWithSongs
+import app.sonveil.music.data.album.AlbumGroupDetail
 import app.sonveil.music.data.remote.Song
 import app.sonveil.music.data.remote.formatDuration
 import app.sonveil.music.ui.components.CoverArt
+import app.sonveil.music.ui.components.ErrorState
 import app.sonveil.music.ui.components.ErrorText
 import app.sonveil.music.ui.components.HeaderPlay
 import app.sonveil.music.ui.components.ScreenTopBar
@@ -82,14 +83,15 @@ fun AlbumScreen(
     val container = LocalContainer.current
     val dlState by container.downloads.state.collectAsState()
     val p = LocalPalette.current
-    var album by remember(albumId) { mutableStateOf<AlbumWithSongs?>(null) }
+    var detail by remember(albumId) { mutableStateOf<AlbumGroupDetail?>(null) }
     var error by remember(albumId) { mutableStateOf<String?>(null) }
 
     var retryEpoch by remember(albumId) { mutableIntStateOf(0) }
     LaunchedEffect(albumId, retryEpoch) {
         error = null
+        detail = null
         try {
-            album = client.getAlbum(albumId)
+            detail = container.albums.loadAlbumGroup(albumId)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -97,8 +99,9 @@ fun AlbumScreen(
         }
     }
 
-    val current = album
-    if (current == null) {
+    val loaded = detail
+    val current = loaded?.album
+    if (loaded == null || current == null) {
         DetailLoadingScreen("Album", onBack, error, { retryEpoch++ })
         return
     }
@@ -118,7 +121,9 @@ fun AlbumScreen(
         discLabel.takeIf { discSections.size > 1 },
         formatDuration(current.duration).takeIf { current.duration > 0 },
     ).joinToString(" · ")
-    val isCurrentAlbumDownload = dlState.collectionId == "album:$albumId"
+    val canonicalAlbumId = loaded.memberAlbumIds.firstOrNull() ?: albumId
+    val isCurrentAlbumDownload = dlState.collectionId == "album:$albumId" ||
+        dlState.collectionId == "album:$canonicalAlbumId"
 
     LazyColumn(
         Modifier
@@ -155,7 +160,7 @@ fun AlbumScreen(
                     IconButton(
                         onClick = {
                             if (songs.isNotEmpty()) {
-                                container.downloads.enqueueAlbum(albumId, songs, current.displayName)
+                                container.downloads.enqueueAlbum(canonicalAlbumId, songs, current.displayName)
                             }
                         },
                     ) {
@@ -175,6 +180,14 @@ fun AlbumScreen(
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             )
+            if (loaded.incomplete) {
+                ErrorState(
+                    message = "Some tracks for this album could not be loaded. Showing ${songs.size} " +
+                        (if (songs.size == 1) "track" else "tracks") +
+                        ". Try again to load the complete album.",
+                    onRetry = { retryEpoch++ },
+                )
+            }
             if (isCurrentAlbumDownload && (
                 dlState.phase == DownloadPhase.Running ||
                     dlState.phase == DownloadPhase.PausedWifi ||

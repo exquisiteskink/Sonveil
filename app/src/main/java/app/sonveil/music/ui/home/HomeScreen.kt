@@ -47,6 +47,7 @@ import app.sonveil.music.ui.components.HorizontalAlbums
 import app.sonveil.music.ui.components.SectionHeader
 import app.sonveil.music.ui.components.SongRow
 import app.sonveil.music.ui.theme.LocalClient
+import app.sonveil.music.ui.theme.LocalContainer
 import app.sonveil.music.ui.theme.LocalPalette
 import app.sonveil.music.ui.theme.LocalPlayer
 import app.sonveil.music.ui.theme.LocalPlayerState
@@ -71,6 +72,7 @@ fun HomeScreen(
     onArtist: (String) -> Unit,
 ) {
     val client = LocalClient.current
+    val container = LocalContainer.current
     val player = LocalPlayer.current
     val playerState = LocalPlayerState.current
     val favoriteEpoch by remember(playerState) {
@@ -118,6 +120,9 @@ fun HomeScreen(
             favorites = suspendRunCatching { client.getStarredSongs() }.getOrDefault(favorites)
         }
     }
+
+    val recentDisplay = remember(recent) { container.albums.groupForDisplay(recent) }
+    val newestDisplay = remember(newest) { container.albums.groupForDisplay(newest) }
 
     val recentArtists = remember(recent) {
         val seen = LinkedHashSet<String>()
@@ -181,16 +186,16 @@ fun HomeScreen(
             Spacer(Modifier.height(18.dp))
 
             // Recently played albums
-            if (recent.isNotEmpty()) {
+            if (recentDisplay.isNotEmpty()) {
                 SectionHeader("Recently played")
-                HorizontalAlbums(recent) { onAlbum(it.id) }
+                HorizontalAlbums(recentDisplay) { onAlbum(it.id) }
                 Spacer(Modifier.height(18.dp))
             }
 
             // Recently added albums
-            if (newest.isNotEmpty()) {
+            if (newestDisplay.isNotEmpty()) {
                 SectionHeader("Recently added albums", onClick = onAlbums)
-                HorizontalAlbums(newest) { onAlbum(it.id) }
+                HorizontalAlbums(newestDisplay) { onAlbum(it.id) }
                 Spacer(Modifier.height(18.dp))
             } else if (!loading) {
                 SectionHeader("Albums", onClick = onAlbums)

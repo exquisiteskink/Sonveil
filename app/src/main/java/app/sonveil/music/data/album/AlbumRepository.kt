@@ -1,0 +1,263 @@
+package app.sonveil.music.data.album
+
+import app.sonveil.music.data.remote.AlbumID3
+import app.sonveil.music.data.remote.AlbumWithSongs
+import app.sonveil.music.data.remote.SubsonicClient
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+data class AlbumGroupDetail(
+    val album: AlbumWithSongs,
+    val failedAlbumIds: List<String>,
+    val memberAlbumIds: List<String>,
+) {
+    val incomplete: Boolean get() = failedAlbumIds.isNotEmpty()
+}
+
+/**
+ * Account-scoped album grouping index and unified album loader.
+ * All summaries seen by list screens are indexed in memory so fragments split across
+ * shelves/pages/artists resolve to one display album and one canonical playback queue.
+ */
+class AlbumRepository(private val client: SubsonicClient) {
+    private val lock = Any()
+    private var scopeKey: String? = null
+    private val knownSummaries = LinkedHashMap<String, AlbumID3>()
+    private var groupsByMember = emptyMap<String, AlbumGroup>()
+    private var indexDirty = true
+
+    fun groupForDisplay(albums: List<AlbumID3>): List<AlbumID3> {
+        if (albums.isEmpty()) return emptyList()
+        synchronized(lock) {
+            syncScopeLocked()
+            var changed = false
+            for (album in albums) {
+                if (album.id.isBlank()) continue
+                val merged = mergeSummary(knownSummaries[album.id], album)
+                if (knownSummaries[album.id] != merged) {
+                    knownSummaries[album.id] = merged
+                    changed = true
+                }
+            }
+            if (changed) indexDirty = true
+            rebuildIndexLocked()
+            val displayed = LinkedHashMap<String, AlbumID3>()
+            for (album in albums) {
+                val group = groupsByMember[album.id] ?: continue
+                if (group.key !in displayed) displayed[group.key] = group.displayAlbum()
+            }
+            return displayed.values.toList()
+        }
+    }
+
+    fun groupForAlbum(albumId: String): AlbumGroup? {
+        synchronized(lock) {
+            syncScopeLocked()
+            rebuildIndexLocked()
+            return groupsByMember[albumId]
+        }
+    }
+
+    fun displayAlbumFor(albumId: String): AlbumID3? = groupForAlbum(albumId)?.displayAlbum()
+
+    suspend fun loadAlbumGroup(albumId: String): AlbumGroupDetail {
+        val knownGroup = groupForAlbum(albumId)
+        if (knownGroup != null) return loadMembers(knownGroup.albumIds)
+
+        val firstResults = fetchAlbums(listOf(albumId))
+        val first = firstResults.first().getOrNull()
+            ?: throw (firstResults.first().exceptionOrNull() ?: IllegalStateException("Album not available"))
+        registerSummaries(listOf(first))
+        val discovered = groupForAlbum(albumId)
+            ?: return AlbumGroupDetail(
+                album = mergeLoadedAlbums(listOf(first)),
+                failedAlbumIds = emptyList(),
+                memberAlbumIds = listOf(albumId),
+            )
+        return loadMembers(discovered.albumIds, preloaded = mapOf(albumId to first))
+    }
+
+    private suspend fun loadMembers(
+        memberIds: List<String>,
+        preloaded: Map<String, AlbumWithSongs> = emptyMap(),
+    ): AlbumGroupDetail {
+        val missing = memberIds.filter { it !in preloaded }
+        val fetched = fetchAlbums(missing)
+        val results = HashMap<String, Result<AlbumWithSongs>>()
+        for ((id, album) in preloaded) results[id] = Result.success(album)
+        missing.forEachIndexed { index, id -> results[id] = fetched[index] }
+        val failed = memberIds.filter { results[it]?.isFailure == true }
+        val loaded = memberIds.mapNotNull { results[it]?.getOrNull() }
+        if (loaded.isEmpty()) {
+            val error = results.values.firstNotNullOfOrNull { it.exceptionOrNull() }
+                ?: IllegalStateException("Album not available")
+            throw error
+        }
+        registerSummaries(loaded)
+        return AlbumGroupDetail(
+            album = mergeLoadedAlbums(loaded),
+            failedAlbumIds = failed,
+            memberAlbumIds = memberIds,
+        )
+    }
+
+    private fun registerSummaries(albums: List<AlbumWithSongs>) {
+        synchronized(lock) {
+            syncScopeLocked()
+            var changed = false
+            for (album in albums) {
+                val summary = album.toSummary()
+                val merged = mergeSummary(knownSummaries[summary.id], summary)
+                if (knownSummaries[summary.id] != merged) {
+                    knownSummaries[summary.id] = merged
+                    changed = true
+                }
+            }
+            if (changed) {
+                indexDirty = true
+                rebuildIndexLocked()
+            }
+        }
+    }
+
+    private fun syncScopeLocked() {
+        val current = client.credentials?.let {
+            "${it.serverUrl.trimEnd('/')}|${it.username}|${it.authMode}|${it.apiKey}"
+        }
+        if (current != scopeKey) {
+            scopeKey = current
+            knownSummaries.clear()
+            groupsByMember = emptyMap()
+            indexDirty = true
+        }
+    }
+
+    private fun rebuildIndexLocked() {
+        if (!indexDirty) return
+        val groups = AlbumGrouping.group(knownSummaries.values.toList())
+        val byMember = HashMap<String, AlbumGroup>(knownSummaries.size)
+        for (group in groups) {
+            for (album in group.albums) byMember[album.id] = group
+        }
+        groupsByMember = byMember
+        indexDirty = false
+    }
+
+    private suspend fun fetchAlbums(ids: List<String>): List<Result<AlbumWithSongs>> {
+        val semaphore = Semaphore(4)
+        return coroutineScope {
+            ids.map { id ->
+                async {
+                    try {
+                        semaphore.withPermit { Result.success(client.getAlbum(id)) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+    }
+
+    private fun mergeSummary(old: AlbumID3?, incoming: AlbumID3): AlbumID3 {
+        if (old == null) return incoming
+        return incoming.copy(
+            name = incoming.name.ifBlank { old.name },
+            title = incoming.title?.takeIf { it.isNotBlank() } ?: old.title,
+            album = incoming.album?.takeIf { it.isNotBlank() } ?: old.album,
+            artist = incoming.artist?.takeIf { it.isNotBlank() } ?: old.artist,
+            artistId = incoming.artistId?.takeIf { it.isNotBlank() } ?: old.artistId,
+            artists = if (incoming.artists.isNotEmpty()) incoming.artists else old.artists,
+            coverArt = incoming.coverArt?.takeIf { it.isNotBlank() } ?: old.coverArt,
+            songCount = maxOf(incoming.songCount, old.songCount),
+            duration = maxOf(incoming.duration, old.duration),
+            playCount = maxOf(incoming.playCount, old.playCount),
+            created = incoming.created?.takeIf { it.isNotBlank() } ?: old.created,
+            year = incoming.year.takeIf { it > 0 } ?: old.year,
+            genre = incoming.genre?.takeIf { it.isNotBlank() } ?: old.genre,
+            starred = incoming.starred?.takeIf { it.isNotBlank() } ?: old.starred,
+            musicBrainzId = incoming.musicBrainzId?.takeIf { it.isNotBlank() } ?: old.musicBrainzId,
+            releaseDate = incoming.releaseDate?.takeIf { it.isNotBlank() } ?: old.releaseDate,
+            originalReleaseDate = incoming.originalReleaseDate?.takeIf { it.isNotBlank() } ?: old.originalReleaseDate,
+            isCompilation = incoming.isCompilation ?: old.isCompilation,
+            version = incoming.version?.takeIf { it.isNotBlank() } ?: old.version,
+            sortName = incoming.sortName?.takeIf { it.isNotBlank() } ?: old.sortName,
+            displayArtist = incoming.displayArtist?.takeIf { it.isNotBlank() } ?: old.displayArtist,
+            recordLabels = if (incoming.recordLabels.isNotEmpty()) incoming.recordLabels else old.recordLabels,
+        )
+    }
+
+    private fun AlbumWithSongs.toSummary(): AlbumID3 = AlbumID3(
+        id = id,
+        name = name,
+        title = title,
+        artist = artist,
+        artistId = artistId,
+        artists = artists,
+        coverArt = coverArt,
+        songCount = songCount,
+        duration = duration,
+        year = year,
+        genre = genre,
+        starred = starred,
+        musicBrainzId = musicBrainzId,
+        releaseDate = releaseDate,
+        originalReleaseDate = originalReleaseDate,
+        isCompilation = isCompilation,
+        version = version,
+        sortName = sortName,
+        displayArtist = displayArtist,
+        recordLabels = recordLabels,
+    )
+
+    private fun mergeLoadedAlbums(albums: List<AlbumWithSongs>): AlbumWithSongs {
+        val base = albums.first()
+        val titleSource = albums.firstOrNull { it.name.isNotBlank() || !it.title.isNullOrBlank() }
+        val mergedSongs = albums.flatMap { it.song }.distinctBy { it.id }
+        val duration = mergedSongs.sumOf { it.duration }.takeIf { it > 0 }
+            ?: albums.sumOf { it.duration }
+        val labels = albums.flatMap { it.recordLabels }
+            .distinctBy { it.name.trim().lowercase(Locale.ROOT) }
+        val cover = albums.firstNotNullOfOrNull { it.coverArt?.takeIf { value -> value.isNotBlank() } }
+        return base.copy(
+            name = titleSource?.displayName ?: base.displayName,
+            title = base.title?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.title?.takeIf { value -> value.isNotBlank() } },
+            artist = base.artist?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.artist?.takeIf { value -> value.isNotBlank() } },
+            artistId = base.artistId?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.artistId?.takeIf { value -> value.isNotBlank() } },
+            artists = albums.flatMap { it.artists }.distinctBy { it.id }
+                .ifEmpty { base.artists },
+            coverArt = cover ?: base.coverArt,
+            songCount = if (mergedSongs.isNotEmpty()) mergedSongs.size else albums.sumOf { it.songCount },
+            duration = duration,
+            year = albums.firstOrNull { it.year > 0 }?.year ?: base.year,
+            genre = base.genre?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.genre?.takeIf { value -> value.isNotBlank() } },
+            starred = base.starred?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.starred?.takeIf { value -> value.isNotBlank() } },
+            musicBrainzId = base.musicBrainzId?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.musicBrainzId?.takeIf { value -> value.isNotBlank() } },
+            releaseDate = base.releaseDate?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.releaseDate?.takeIf { value -> value.isNotBlank() } },
+            originalReleaseDate = base.originalReleaseDate?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.originalReleaseDate?.takeIf { value -> value.isNotBlank() } },
+            isCompilation = base.isCompilation ?: albums.firstNotNullOfOrNull { it.isCompilation },
+            version = base.version?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.version?.takeIf { value -> value.isNotBlank() } },
+            sortName = base.sortName?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.sortName?.takeIf { value -> value.isNotBlank() } },
+            displayArtist = base.displayArtist?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.displayArtist?.takeIf { value -> value.isNotBlank() } },
+            recordLabels = if (labels.isNotEmpty()) labels else base.recordLabels,
+            song = mergedSongs,
+        )
+    }
+}

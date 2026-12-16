@@ -25,12 +25,14 @@ private const val PAGE = 60
 @Composable
 fun AlbumsScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
     val client = LocalClient.current
+    val container = LocalContainer.current
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     val pager = remember(client, scope) { AlbumPager(scope, { folder, offset ->
         client.getAlbumList2("alphabeticalByName", PAGE, offset, folder)
     }) }
     val page by pager.state.collectAsStateWithLifecycle()
+    val displayAlbums = remember(page.albums) { container.albums.groupForDisplay(page.albums) }
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var folderId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
@@ -40,11 +42,11 @@ fun AlbumsScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
         pager.selectFolder(folderId)
         listState.scrollToItem(0)
     }
-    LaunchedEffect(pager, listState) {
+    LaunchedEffect(pager, listState, displayAlbums.size) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged().collect { last ->
                 val current = pager.state.value
-                if (current.albums.isNotEmpty() && current.error == null && last >= current.albums.size - 8) pager.loadMore()
+                if (current.albums.isNotEmpty() && current.error == null && last >= displayAlbums.size - 8) pager.loadMore()
             }
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
@@ -58,7 +60,7 @@ fun AlbumsScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
                 }
             }
         }
-        items(page.albums, key = { it.id }) { album -> AlbumListRow(album, onClick = { onAlbum(album.id) }) }
+        items(displayAlbums, key = { it.id }) { album -> AlbumListRow(album, onClick = { onAlbum(album.id) }) }
         if (page.loading) item { LoadingStatus("Loading albums") }
         page.error?.let { message -> item { ErrorState(message, pager::loadMore) } }
         if (!page.loading && page.error == null && !page.more && page.albums.isEmpty()) {

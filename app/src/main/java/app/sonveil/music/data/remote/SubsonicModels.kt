@@ -103,6 +103,8 @@ data class AlbumID3(
     val album: String? = null,
     val artist: String? = null,
     @Serializable(with = FlexibleStringOrNullSerializer::class) val artistId: String? = null,
+    @Serializable(with = ArtistListSerializer::class)
+    val artists: List<ArtistID3> = emptyList(),
     val coverArt: String? = null,
     val songCount: Int = 0,
     val duration: Int = 0,
@@ -111,6 +113,13 @@ data class AlbumID3(
     val year: Int = 0,
     val genre: String? = null,
     val starred: String? = null,
+    val musicBrainzId: String? = null,
+    val releaseDate: String? = null,
+    val originalReleaseDate: String? = null,
+    val isCompilation: Boolean? = null,
+    val version: String? = null,
+    val sortName: String? = null,
+    val displayArtist: String? = null,
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
 ) {
@@ -126,12 +135,21 @@ data class AlbumWithSongs(
     val title: String? = null,
     val artist: String? = null,
     @Serializable(with = FlexibleStringOrNullSerializer::class) val artistId: String? = null,
+    @Serializable(with = ArtistListSerializer::class)
+    val artists: List<ArtistID3> = emptyList(),
     val coverArt: String? = null,
     val songCount: Int = 0,
     val duration: Int = 0,
     val year: Int = 0,
     val genre: String? = null,
     val starred: String? = null,
+    val musicBrainzId: String? = null,
+    val releaseDate: String? = null,
+    val originalReleaseDate: String? = null,
+    val isCompilation: Boolean? = null,
+    val version: String? = null,
+    val sortName: String? = null,
+    val displayArtist: String? = null,
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
     @Serializable(with = SongListSerializer::class)

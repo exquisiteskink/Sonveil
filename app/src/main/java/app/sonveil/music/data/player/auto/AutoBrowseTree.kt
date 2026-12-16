@@ -14,7 +14,7 @@ internal class AutoBrowseTree(
 ) {
     private val client get() = container.client
     private val resolver = AutoQueueResolver(::songsIn)
-    private val voiceSearch = AutoVoiceSearch(client)
+    private val voiceSearch = AutoVoiceSearch(client, container.albums)
     private var voiceSongs: List<Song> = emptyList()
 
     private suspend fun ensureCredentials(): Boolean {
@@ -40,7 +40,7 @@ internal class AutoBrowseTree(
             AutoBrowseIds.parsePlaylistId(normalized) != null ->
                 client.getPlaylist(AutoBrowseIds.parsePlaylistId(normalized)!!).entry
             AutoBrowseIds.parseAlbumId(normalized) != null ->
-                client.getAlbum(AutoBrowseIds.parseAlbumId(normalized)!!).song
+                container.albums.loadAlbumGroup(AutoBrowseIds.parseAlbumId(normalized)!!).album.song
             else -> emptyList()
         }
     }
@@ -55,10 +55,10 @@ internal class AutoBrowseTree(
             // getArtists contains the complete Navidrome index; do not truncate the car library.
             AutoBrowseIds.ARTISTS -> client.getArtists().map(items::artist)
             AutoBrowseIds.PLAYLISTS -> client.getPlaylists().map(items::playlist)
-            AutoBrowseIds.RECENT -> client.getAlbumList2("recent", 48).map(items::album)
-            AutoBrowseIds.NEWEST -> client.getAlbumList2("newest", 48).map(items::album)
+            AutoBrowseIds.RECENT -> container.albums.groupForDisplay(client.getAlbumList2("recent", 48)).map(items::album)
+            AutoBrowseIds.NEWEST -> container.albums.groupForDisplay(client.getAlbumList2("newest", 48)).map(items::album)
             else -> AutoBrowseIds.parseArtistId(parent)?.let { artistId ->
-                client.getArtist(artistId).album.map(items::album)
+                container.albums.groupForDisplay(client.getArtist(artistId).album).map(items::album)
             } ?: items.playableSongs(songsIn(parent), parent)
         }
     }
@@ -86,6 +86,7 @@ internal class AutoBrowseTree(
             return items.playlist(Playlist(id = pl.id, name = pl.name, songCount = pl.songCount, coverArt = pl.coverArt))
         }
         AutoBrowseIds.parseAlbumId(id)?.let { albumId ->
+            container.albums.displayAlbumFor(albumId)?.let { return items.album(it.copy(id = albumId)) }
             val album = client.getAlbum(albumId)
             return items.album(AlbumID3(id = album.id, name = album.displayName, artist = album.artist, coverArt = album.coverArt))
         }

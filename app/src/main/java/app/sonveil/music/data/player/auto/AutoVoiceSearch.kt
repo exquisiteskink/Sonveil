@@ -2,12 +2,13 @@ package app.sonveil.music.data.player.auto
 
 import android.os.Bundle
 import android.provider.MediaStore
+import app.sonveil.music.data.album.AlbumRepository
 import app.sonveil.music.data.remote.Song
 import app.sonveil.music.data.remote.SubsonicClient
 import app.sonveil.music.data.remote.suspendRunCatching
 
 /** Resolves Assistant/Gemini play-from-search requests against the signed-in library. */
-internal class AutoVoiceSearch(private val client: SubsonicClient) {
+internal class AutoVoiceSearch(private val client: SubsonicClient, private val albums: AlbumRepository) {
     suspend fun songs(query: String, extras: Bundle?): List<Song> {
         val title = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)?.trim().orEmpty()
         val album = extras?.getString(MediaStore.EXTRA_MEDIA_ALBUM)?.trim().orEmpty()
@@ -26,7 +27,8 @@ internal class AutoVoiceSearch(private val client: SubsonicClient) {
         // Search3 is supported by Navidrome, Subsonic and OpenSubsonic servers.
         val hits = client.search3(q, artistCount = 10, albumCount = 10, songCount = 30)
         bestMatch(hits.song, q) { it.title }?.let { return listOf(it) }
-        bestMatch(hits.album, q) { it.displayName }?.let { return client.getAlbum(it.id).song }
+        val groupedAlbums = albums.groupForDisplay(hits.album)
+        bestMatch(groupedAlbums, q) { it.displayName }?.let { return albums.loadAlbumGroup(it.id).album.song }
         bestMatch(hits.artist, q) { it.name }?.let { return artistSongs(it.name) }
         bestMatch(client.getPlaylists(), q) { it.name }?.let { return client.getPlaylist(it.id).entry }
         val matchedGenre = bestMatch(client.getGenres(), q) { it.value }
@@ -40,10 +42,10 @@ internal class AutoVoiceSearch(private val client: SubsonicClient) {
     }
 
     private suspend fun albumSongs(name: String, artist: String): List<Song> {
-        val hits = client.search3(name, artistCount = 0, albumCount = 20, songCount = 0).album
+        val hits = albums.groupForDisplay(client.search3(name, artistCount = 0, albumCount = 20, songCount = 0).album)
         val candidates = if (artist.isBlank()) hits else hits.filter { it.artist.equals(artist, ignoreCase = true) }
         val album = bestMatch(candidates, name) { it.displayName } ?: return emptyList()
-        return client.getAlbum(album.id).song
+        return albums.loadAlbumGroup(album.id).album.song
     }
 
     private suspend fun titleSongs(name: String, artist: String): List<Song> {
@@ -62,8 +64,8 @@ internal class AutoVoiceSearch(private val client: SubsonicClient) {
 
     private suspend fun defaultSongs(): List<Song> {
         client.getStarredSongs().takeIf { it.isNotEmpty() }?.let { return it.take(80) }
-        val recent = client.getAlbumList2("recent", 1).firstOrNull() ?: return emptyList()
-        return client.getAlbum(recent.id).song
+        val recent = albums.groupForDisplay(client.getAlbumList2("recent", 1)).firstOrNull() ?: return emptyList()
+        return albums.loadAlbumGroup(recent.id).album.song
     }
 }
 
