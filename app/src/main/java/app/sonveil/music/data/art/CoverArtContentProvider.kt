@@ -64,7 +64,9 @@ class CoverArtContentProvider : ContentProvider() {
                     // below the 60s HTTP ceiling so a hung server cannot park it.
                     val cover = runBlocking {
                         kotlinx.coroutines.withTimeout(10_000L) {
-                            container.client.getAlbum(parsed.coverId).coverArt
+                            val album = container.client.getAlbum(parsed.coverId)
+                            album.coverArt?.takeIf { it.isNotBlank() }
+                                ?: album.song.firstNotNullOfOrNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
                         }
                     }
                     if (container.client.artworkNamespace != namespace) {

@@ -29,7 +29,7 @@ Captured on a Galaxy Z Fold 6. Artwork comes from the connected music server.
 
 ## Features
 
-Verified against the current codebase (v1.3.15):
+Verified against the current codebase (v1.3.18):
 
 ### Library & playback
 - Browse albums, artists, playlists, favorites, and genres; search songs, artists, albums, and genres
@@ -92,7 +92,7 @@ Versions **1.3.8+** upgrade in place under `app.sonveil.music`. Builds **1.3.7 a
 2. Open the APK on your phone (allow installs from your browser/file manager if prompted).
 3. Enter your server URL and credentials.
 
-Latest notes: [1.3.15](RELEASE_NOTES_1.3.15.md) · full [Changelog](CHANGELOG.md)
+Latest notes: [1.3.18](RELEASE_NOTES_1.3.18.md) · full [Changelog](CHANGELOG.md)
 
 ### Build from source
 
@@ -136,7 +136,6 @@ These are Sonveil's only donation channels. Donations are optional; every featur
 | [docs/android-auto.md](docs/android-auto.md) | Android Auto browse, voice, and sideload setup |
 | [docs/poweramp-dvc.md](docs/poweramp-dvc.md) | Absolute volume / DVC notes (engineering) |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
-| [fastlane/metadata/android/en-US/](fastlane/metadata/android/en-US/) | Store listing copy |
 
 ---
 

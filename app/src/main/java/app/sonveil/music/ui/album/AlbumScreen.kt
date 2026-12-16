@@ -109,13 +109,16 @@ fun AlbumScreen(
     val labelName = current.recordLabels
         .map { it.name.trim() }
         .firstOrNull { it.isNotEmpty() }
+    val trackLabel = if (songs.size == 1) "1 track" else "${songs.size} tracks"
+    val discLabel = if (discSections.size == 1) "1 disc" else "${discSections.size} discs"
     val stats = listOfNotNull(
         current.year.takeIf { it > 0 }?.toString(),
         labelName,
-        "${songs.size} tracks",
-        "${discSections.size} discs".takeIf { discSections.size > 1 },
+        trackLabel,
+        discLabel.takeIf { discSections.size > 1 },
         formatDuration(current.duration).takeIf { current.duration > 0 },
     ).joinToString(" · ")
+    val isCurrentAlbumDownload = dlState.collectionId == "album:$albumId"
 
     LazyColumn(
         Modifier
@@ -136,6 +139,8 @@ fun AlbumScreen(
                         .border(2.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp)),
                     current.displayName,
                     corner = 8.dp,
+                    fallbackCoverIds = songs.mapNotNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
+                        .distinct().take(3) + listOf(current.id),
                 )
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {
@@ -154,9 +159,10 @@ fun AlbumScreen(
                             }
                         },
                     ) {
-                        val tint = when (dlState.phase) {
-                            DownloadPhase.Running -> p.primary
-                            else -> p.textSecondary
+                        val tint = if (isCurrentAlbumDownload && dlState.phase == DownloadPhase.Running) {
+                            p.primary
+                        } else {
+                            p.textSecondary
                         }
                         Icon(Icons.Rounded.Download, "Download album", tint = tint)
                     }
@@ -169,9 +175,11 @@ fun AlbumScreen(
                 textAlign = TextAlign.End,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
             )
-            if (dlState.phase == DownloadPhase.Running ||
-                dlState.phase == DownloadPhase.PausedWifi ||
-                dlState.phase == DownloadPhase.Failed
+            if (isCurrentAlbumDownload && (
+                dlState.phase == DownloadPhase.Running ||
+                    dlState.phase == DownloadPhase.PausedWifi ||
+                    dlState.phase == DownloadPhase.Failed
+                    )
             ) {
                 val status = when (dlState.phase) {
                     DownloadPhase.Running -> "Downloading ${dlState.done}/${dlState.total}" +

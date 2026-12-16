@@ -491,7 +491,6 @@ private fun recentArtistsFromAlbums(albums: List<AlbumID3>): List<ArtistID3> {
         else ArtistID3(
             id = id,
             name = album.artist ?: "Artist",
-            coverArt = album.coverArt,
             albumCount = 0,
         )
     }

@@ -42,6 +42,7 @@ enum class DownloadPhase {
 data class DownloadUiState(
     val phase: DownloadPhase = DownloadPhase.Idle,
     val collectionLabel: String? = null,
+    val collectionId: String? = null,
     val done: Int = 0,
     val total: Int = 0,
     val currentTitle: String? = null,

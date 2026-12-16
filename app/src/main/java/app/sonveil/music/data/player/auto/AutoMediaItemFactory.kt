@@ -72,15 +72,21 @@ class AutoMediaItemFactory(
     fun artist(artist: ArtistID3): MediaItem = folder(
         mediaId = AutoBrowseIds.artist(artist.id),
         title = artist.name.ifBlank { "Artist" },
-        subtitle = if (artist.albumCount > 0) "${artist.albumCount} albums" else null,
-        artworkId = artist.coverArt,
+        subtitle = when {
+            artist.albumCount > 0 -> if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
+            else -> null
+        },
+        artworkId = artist.coverArt ?: artist.id,
         mediaType = MediaMetadata.MEDIA_TYPE_ARTIST,
     )
 
     fun playlist(pl: Playlist): MediaItem = folder(
         mediaId = AutoBrowseIds.playlist(pl.id),
         title = pl.name.ifBlank { "Playlist" },
-        subtitle = if (pl.songCount > 0) "${pl.songCount} songs" else null,
+        subtitle = when {
+            pl.songCount > 0 -> if (pl.songCount == 1) "1 song" else "${pl.songCount} songs"
+            else -> null
+        },
         artworkId = pl.coverArt,
         mediaType = MediaMetadata.MEDIA_TYPE_PLAYLIST,
         isPlayable = true,
@@ -90,13 +96,14 @@ class AutoMediaItemFactory(
         mediaId = AutoBrowseIds.album(album.id),
         title = album.displayName,
         subtitle = album.artist,
-        artworkId = album.coverArt,
+        artworkId = album.coverArt ?: album.id,
         mediaType = MediaMetadata.MEDIA_TYPE_ALBUM,
         isPlayable = true,
     )
 
     fun song(song: Song, parentId: String, index: Int): MediaItem {
         val art = CoverArtContentProvider.authorizedAlbumContentUri(song.albumId, 800, client.credentials, client.artworkNamespace)
+            ?: CoverArtContentProvider.authorizedContentUri(song.coverArt, 800, client.credentials, client.artworkNamespace)
         val extras = Bundle().apply {
             putString("app_name", "Sonveil")
             putString("com.android.music.musicsource", "Sonveil")

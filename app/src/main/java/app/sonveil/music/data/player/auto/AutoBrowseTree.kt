@@ -77,6 +77,7 @@ internal class AutoBrowseTree(
                 id = artist.id,
                 name = artist.name,
                 coverArt = artist.coverArt,
+                artistImageUrl = artist.artistImageUrl,
                 albumCount = artist.albumCount,
             ))
         }

@@ -861,7 +861,7 @@ class PlayerController(
             .setUri(localUri ?: PlaybackStreamUri.build(id, transcodeBitrate, java.util.UUID.randomUUID().toString()))
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(title)
+                    .setTitle(title.ifBlank { "Track" })
                     .setArtist(artist)
                     .setAlbumTitle(album)
                     .setSubtitle(artist)

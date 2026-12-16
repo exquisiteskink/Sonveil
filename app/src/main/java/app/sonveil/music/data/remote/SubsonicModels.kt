@@ -114,7 +114,9 @@ data class AlbumID3(
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
 ) {
-    val displayName: String get() = name.ifBlank { title ?: album ?: "Album" }
+    val displayName: String get() = name.ifBlank {
+        title?.takeIf { it.isNotBlank() } ?: album?.takeIf { it.isNotBlank() } ?: "Album"
+    }
 }
 
 @Serializable
@@ -135,7 +137,7 @@ data class AlbumWithSongs(
     @Serializable(with = SongListSerializer::class)
     val song: List<Song> = emptyList(),
 ) {
-    val displayName: String get() = name.ifBlank { title ?: "Album" }
+    val displayName: String get() = name.ifBlank { title?.takeIf { it.isNotBlank() } ?: "Album" }
 }
 
 @Serializable
@@ -281,10 +283,17 @@ data class Song(
 
     val sampleRateLabel: String?
         get() = when {
-            samplingRate >= 1000 -> "${samplingRate / 1000}.${(samplingRate % 1000) / 100} kHz"
-                .replace(".0 kHz", " kHz")
-            samplingRate > 0 -> "$samplingRate Hz"
-            else -> null
+            samplingRate <= 0 -> null
+            samplingRate >= 1000 -> {
+                val whole = samplingRate / 1000
+                val remainder = samplingRate % 1000
+                if (remainder == 0) "$whole kHz"
+                else {
+                    val fraction = remainder.toString().padStart(3, '0').trimEnd('0')
+                    "$whole.$fraction kHz"
+                }
+            }
+            else -> "$samplingRate Hz"
         }
 
     val qualityLabel: String?

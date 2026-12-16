@@ -92,6 +92,7 @@ class OfflineDownloadManager(
                     phase = DownloadPhase.PausedWifi,
                     message = "HiRes downloads require Wi‑Fi. They will continue when Wi‑Fi is available.",
                     collectionLabel = collectionLabel,
+                    collectionId = collectionId,
                     done = 0,
                     total = songs.size,
                 )
@@ -156,6 +157,7 @@ class OfflineDownloadManager(
                 it.copy(
                     phase = DownloadPhase.Done,
                     collectionLabel = collectionLabel,
+                    collectionId = collectionId,
                     done = songs.size,
                     total = songs.size,
                     message = "Already downloaded",
@@ -169,6 +171,7 @@ class OfflineDownloadManager(
             it.copy(
                 phase = DownloadPhase.Running,
                 collectionLabel = collectionLabel,
+                collectionId = collectionId,
                 done = 0,
                 total = pending.size,
                 message = null,
@@ -188,6 +191,8 @@ class OfflineDownloadManager(
                     it.copy(
                         phase = DownloadPhase.PausedWifi,
                         message = "HiRes downloads require Wi‑Fi. They will continue when Wi‑Fi is available.",
+                        collectionLabel = collectionLabel,
+                        collectionId = collectionId,
                         done = done,
                         currentTitle = song.title,
                         bytesUsed = store.bytesUsed(key),
@@ -221,6 +226,8 @@ class OfflineDownloadManager(
         _state.update {
             it.copy(
                 phase = if (done == 0 && failed > 0) DownloadPhase.Failed else DownloadPhase.Done,
+                collectionLabel = collectionLabel,
+                collectionId = collectionId,
                 done = done,
                 total = pending.size,
                 currentTitle = null,

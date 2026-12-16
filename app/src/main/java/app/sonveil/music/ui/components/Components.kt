@@ -133,16 +133,25 @@ fun CoverArt(
     corner: Dp = 8.dp,
     fallback: ImageVector = Icons.Rounded.Album,
     imageUrl: String? = null,
+    imageUrls: List<String> = emptyList(),
+    fallbackCoverIds: List<String> = emptyList(),
     artworkUri: Uri? = null,
 ) {
     val client = LocalClient.current
     val context = LocalContext.current
     val p = LocalPalette.current
     val credentials = client.credentials
-    val sources = remember(client, credentials, coverId, imageUrl, artworkUri) {
-        val url = allowedArtworkUrl(imageUrl, credentials?.serverUrl)
-        if (artworkUri != null) listOf(artworkUri)
-        else listOfNotNull(url, client.coverUrl(coverId, 600)).distinct()
+    val sources = remember(client, credentials, coverId, imageUrl, imageUrls, fallbackCoverIds, artworkUri) {
+        if (artworkUri != null) {
+            listOf(artworkUri)
+        } else {
+            val urls = (listOfNotNull(imageUrl) + imageUrls)
+                .mapNotNull { allowedArtworkUrl(it, credentials?.serverUrl) }
+            val coverIds = (listOfNotNull(coverId) + fallbackCoverIds)
+                .mapNotNull { it.trim().takeIf { id -> id.isNotEmpty() } }
+                .distinct()
+            (urls + coverIds.mapNotNull { client.coverUrl(it, 600) }).distinct()
+        }
     }
     var sourceIndex by remember(sources) { mutableStateOf(0) }
     val source = sources.getOrNull(sourceIndex)
@@ -284,7 +293,7 @@ fun AlbumCard(
             .width(width)
             .pressScale(onClick),
     ) {
-        CoverArt(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), album.displayName, corner = 6.dp)
+        CoverArt(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), album.displayName, corner = 6.dp, fallbackCoverIds = listOf(album.id))
         Spacer(Modifier.height(8.dp))
         Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Text(album.artist.orEmpty(), color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
@@ -299,7 +308,6 @@ fun ArtistTile(
     circular: Boolean = false,
 ) {
     val p = LocalPalette.current
-    val client = LocalClient.current
     Column(modifier.pressScale(onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         CoverArt(
             coverId = artist.coverArt ?: artist.id,
@@ -307,7 +315,7 @@ fun ArtistTile(
             contentDescription = artist.name,
             corner = if (circular) 999.dp else 6.dp,
             fallback = Icons.Rounded.Person,
-            imageUrl = artist.artistImageUrl ?: client.coverUrl(artist.coverArt ?: artist.id, 600),
+            imageUrls = listOfNotNull(artist.artistImageUrl).filter { it.isNotBlank() },
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -381,7 +389,7 @@ fun SongRow(
             )
         }
         if (showCover) {
-            CoverArt(song.coverArt, Modifier.size(48.dp), song.title, corner = 4.dp)
+            CoverArt(song.coverArt, Modifier.size(48.dp), song.title, corner = 4.dp, fallbackCoverIds = listOfNotNull(song.albumId))
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -520,7 +528,6 @@ private fun LibraryChip(label: String, onClick: () -> Unit, modifier: Modifier =
 @Composable
 fun ArtistListRow(artist: ArtistID3, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
-    val client = LocalClient.current
     Row(
         modifier
             .fillMaxWidth()
@@ -534,13 +541,13 @@ fun ArtistListRow(artist: ArtistID3, onClick: () -> Unit, modifier: Modifier = M
             contentDescription = artist.name,
             corner = 28.dp,
             fallback = Icons.Rounded.Person,
-            imageUrl = artist.artistImageUrl ?: client.coverUrl(artist.coverArt ?: artist.id, 300),
+            imageUrls = listOfNotNull(artist.artistImageUrl).filter { it.isNotBlank() },
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(artist.name, color = p.onBackground, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (artist.albumCount > 0) {
-                Text("${artist.albumCount} albums", color = p.textSecondary, fontSize = 12.sp)
+                Text(if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums", color = p.textSecondary, fontSize = 12.sp)
             }
         }
     }
@@ -557,7 +564,7 @@ fun AlbumListRow(album: AlbumID3, onClick: () -> Unit, modifier: Modifier = Modi
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(album.coverArt, Modifier.size(48.dp), album.displayName, corner = 3.dp)
+        CoverArt(album.coverArt, Modifier.size(48.dp), album.displayName, corner = 3.dp, fallbackCoverIds = listOf(album.id))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp)

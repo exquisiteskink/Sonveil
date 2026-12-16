@@ -152,7 +152,12 @@ fun ArtistScreen(
                 modifier = Modifier.size(128.dp),
                 contentDescription = current.name,
                 corner = 64.dp,
-                imageUrl = current.artistImageUrl ?: info.largeImageUrl ?: info.mediumImageUrl,
+                imageUrls = listOfNotNull(
+                    current.artistImageUrl,
+                    info.largeImageUrl,
+                    info.mediumImageUrl,
+                    info.smallImageUrl,
+                ).filter { it.isNotBlank() },
             )
             Spacer(Modifier.weight(1f))
             HeaderPlay(
@@ -234,7 +239,7 @@ private fun SimilarChip(artist: SimilarArtist, onClick: () -> Unit) {
             modifier = Modifier.size(88.dp).aspectRatio(1f),
             contentDescription = artist.name,
             corner = 44.dp,
-            imageUrl = artist.artistImageUrl,
+            imageUrls = listOfNotNull(artist.artistImageUrl).filter { it.isNotBlank() },
         )
         Spacer(Modifier.height(6.dp))
         Text(artist.name, color = p.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)

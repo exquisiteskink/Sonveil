@@ -127,7 +127,6 @@ fun HomeScreen(
             else ArtistID3(
                 id = id,
                 name = album.artist ?: "Artist",
-                coverArt = album.coverArt,
                 albumCount = 0,
             )
         }
