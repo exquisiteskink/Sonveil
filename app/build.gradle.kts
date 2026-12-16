@@ -14,7 +14,7 @@ val hasReleaseSigning = listOf(
     releaseStorePassword,
     releaseKeyAlias,
     releaseKeyPassword,
-).all { !it.isNullOrBlank() } && java.io.File(releaseKeystorePath!!).isFile
+).all { !it.isNullOrBlank() } && file(releaseKeystorePath!!).isFile
 
 android {
     namespace = "app.sonveil.music"
