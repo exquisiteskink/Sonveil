@@ -4,6 +4,9 @@ import app.sonveil.music.data.auth.StoredCredentials
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.SubsonicClient
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -39,8 +42,95 @@ class AlbumRepositoryTest {
 
     private fun clientFor(server: MockWebServer, username: String = "user"): SubsonicClient {
         val client = SubsonicClient()
-        client.credentials = StoredCredentials(server.url("/").toString(), username, "password", allowInsecureLanHttp = true)
+        client.credentials = StoredCredentials("http://localhost:${server.port}/", username, "password", allowInsecureLanHttp = true)
         return client
+    }
+
+
+    private class FakeAlbumIndexStore : AlbumIndexStore {
+        var saved: AlbumIndexSnapshot? = null
+        var loads = 0
+        override fun load(scopeHash: String): AlbumIndexSnapshot? {
+            loads++
+            return saved?.takeIf { it.scopeHash == scopeHash }
+        }
+        override fun save(snapshot: AlbumIndexSnapshot) {
+            saved = snapshot
+        }
+    }
+
+    private fun albumJson(id: String, name: String = "Album", artist: String = "Artist", mb: String? = "mb-1"): String =
+        buildString {
+            append("{\"id\":\"$id\",\"name\":\"$name\",\"artist\":\"$artist\"")
+            if (mb != null) append(",\"musicBrainzId\":\"$mb\"")
+            append("}")
+        }
+
+    private fun albumListResponse(vararg albums: String): String =
+        """{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[${albums.joinToString(",")}]}}}"""
+
+    @Test fun fullSyncPaginatesPersistsAndRestoresIndex() = runBlocking {
+        MockWebServer().use { server ->
+            var failList = false
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl ?: return MockResponse().setResponseCode(500)
+                    if (url.encodedPath != "/rest/getAlbumList2") return MockResponse().setResponseCode(404)
+                    if (failList) return MockResponse().setResponseCode(500)
+                    val offset = url.queryParameter("offset")?.toIntOrNull() ?: 0
+                    val body = when (offset) {
+                        0 -> albumListResponse(albumJson("a1"), albumJson("a2"))
+                        2 -> albumListResponse(albumJson("a3", "Other", "Other Artist", "mb-3"))
+                        else -> albumListResponse()
+                    }
+                    return MockResponse().setBody(body)
+                }
+            }
+            server.start()
+            val store = FakeAlbumIndexStore()
+            val client = clientFor(server)
+            val repo = AlbumRepository(client, store)
+            assertTrue(repo.syncLibraryIndex(force = true))
+            assertEquals(3, server.requestCount)
+            assertEquals(1, repo.indexVersion.value)
+            assertEquals(setOf("a1", "a2", "a3"), store.saved!!.albums.map { it.id }.toSet())
+            assertEquals(2, repo.groupForAlbum("a1")?.albums?.size)
+
+            val first = server.takeRequest()
+            assertEquals("alphabeticalByName", first.requestUrl?.queryParameter("type"))
+            assertEquals("500", first.requestUrl?.queryParameter("size"))
+            assertEquals("0", first.requestUrl?.queryParameter("offset"))
+
+            assertFalse(repo.syncLibraryIndex())
+            assertEquals(3, server.requestCount)
+
+            val restored = AlbumRepository(client, store)
+            assertEquals(setOf("a1", "a2"), restored.groupForAlbum("a1")?.albums?.map { it.id }?.toSet())
+            assertEquals(1, restored.groupForAlbum("a3")?.albums?.size)
+            assertEquals(3, server.requestCount)
+
+            failList = true
+            assertFalse(repo.syncLibraryIndex(force = true))
+            assertEquals(2, repo.groupForAlbum("a1")?.albums?.size)
+            assertEquals(setOf("a1", "a2", "a3"), store.saved!!.albums.map { it.id }.toSet())
+        }
+    }
+
+    @Test fun albumIndexSnapshotRoundTrips() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
+        val snapshot = AlbumIndexSnapshot(
+            scopeHash = "scope-hash",
+            updatedAt = 123L,
+            lastFullSyncAt = 456L,
+            albums = listOf(
+                AlbumID3(
+                    id = "a1", name = "Album", artist = "Artist", musicBrainzId = "mb-1",
+                    releaseDate = "2020-05-01", isCompilation = false, version = "Deluxe",
+                ),
+            ),
+        )
+        val decoded = json.decodeFromString<AlbumIndexSnapshot>(json.encodeToString(snapshot))
+        assertEquals(snapshot, decoded)
     }
 
     @Test fun loadsAllGroupMembersAndDedupesSharedSongs() = runBlocking {
@@ -117,7 +207,7 @@ class AlbumRepositoryTest {
             repo.groupForDisplay(listOf(album("a1"), album("a2")))
             assertEquals(2, repo.groupForAlbum("a1")?.albums?.size)
             client.credentials = StoredCredentials(
-                server.url("/").toString(), "second", "password", allowInsecureLanHttp = true,
+                "http://localhost:${server.port}/", "second", "password", allowInsecureLanHttp = true,
             )
             repo.groupForDisplay(listOf(album("a1")))
             assertEquals(1, repo.groupForAlbum("a1")?.albums?.size)

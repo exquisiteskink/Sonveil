@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.Starred2
@@ -38,11 +39,15 @@ fun FavoritesScreen(
     val client = LocalClient.current
     val container = LocalContainer.current
     val player = LocalPlayer.current
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
     val p = LocalPalette.current
     var starred by remember { mutableStateOf(Starred2()) }
     LaunchedEffect(Unit) {
         val loaded = suspendRunCatching { client.getStarred() }.getOrDefault(Starred2())
         starred = loaded.copy(album = container.albums.groupForDisplay(loaded.album))
+    }
+    LaunchedEffect(indexVersion) {
+        starred = starred.copy(album = container.albums.groupForDisplay(starred.album))
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalPlayerContentInset.current)) {
         item { ScreenTopBar("Favorites", onBack) }

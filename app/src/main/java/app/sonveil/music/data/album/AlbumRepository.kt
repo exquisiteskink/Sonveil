@@ -3,13 +3,20 @@ package app.sonveil.music.data.album
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.AlbumWithSongs
 import app.sonveil.music.data.remote.SubsonicClient
+import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 data class AlbumGroupDetail(
     val album: AlbumWithSongs,
@@ -21,12 +28,21 @@ data class AlbumGroupDetail(
 
 /**
  * Account-scoped album grouping index and unified album loader.
- * All summaries seen by list screens are indexed in memory so fragments split across
- * shelves/pages/artists resolve to one display album and one canonical playback queue.
+ * Summaries seen by list screens are indexed immediately; [syncLibraryIndex] sweeps the
+ * full library in the background and persists the summary snapshot so fragments split
+ * across shelves, pages, artists, and sessions resolve to one display album.
  */
-class AlbumRepository(private val client: SubsonicClient) {
+class AlbumRepository(
+    private val client: SubsonicClient,
+    private val indexStore: AlbumIndexStore? = null,
+) {
     private val lock = Any()
+    private val syncMutex = Mutex()
+    private val _indexVersion = MutableStateFlow(0)
+    val indexVersion: StateFlow<Int> = _indexVersion.asStateFlow()
     private var scopeKey: String? = null
+    private var persistedScope: String? = null
+    private var lastFullSyncAt: Long = 0L
     private val knownSummaries = LinkedHashMap<String, AlbumID3>()
     private var groupsByMember = emptyMap<String, AlbumGroup>()
     private var indexDirty = true
@@ -125,17 +141,117 @@ class AlbumRepository(private val client: SubsonicClient) {
         }
     }
 
+    /**
+     * Fetches every album summary from the server (raw alphabetical pagination) and replaces
+     * the persisted summary index. Call from a background scope; keeps the current index on failure.
+     * Returns true when a full sweep was applied.
+     */
+    suspend fun syncLibraryIndex(force: Boolean = false): Boolean {
+        if (client.credentials == null) return false
+        if (!syncMutex.tryLock()) return false
+        var savedSnapshot: AlbumIndexSnapshot? = null
+        try {
+            val scope: String?
+            val previousSyncAt: Long
+            synchronized(lock) {
+                syncScopeLocked()
+                scope = scopeKey
+                previousSyncAt = lastFullSyncAt
+            }
+            if (scope == null) return false
+            val now = System.currentTimeMillis()
+            if (!force && previousSyncAt > 0L && now - previousSyncAt < FULL_SYNC_TTL_MS) return false
+
+            val fetched = ArrayList<AlbumID3>()
+            val seen = HashSet<String>()
+            var offset = 0
+            while (true) {
+                val page = client.getAlbumList2("alphabeticalByName", PAGE_SIZE, offset)
+                if (page.isEmpty()) break
+                var added = 0
+                for (album in page) {
+                    if (album.id.isNotBlank() && seen.add(album.id)) {
+                        fetched.add(album)
+                        added++
+                    }
+                }
+                if (added == 0) break
+                offset += page.size
+                if (offset > MAX_SYNC_ALBUMS) break
+            }
+
+            synchronized(lock) {
+                if (scopeKey != scope) return false
+                syncScopeLocked()
+                val previous = knownSummaries
+                val next = LinkedHashMap<String, AlbumID3>(fetched.size)
+                for (album in fetched) {
+                    next[album.id] = mergeSummary(previous[album.id], album)
+                }
+                knownSummaries.clear()
+                knownSummaries.putAll(next)
+                groupsByMember = emptyMap()
+                indexDirty = true
+                lastFullSyncAt = now
+                rebuildIndexLocked()
+                savedSnapshot = AlbumIndexSnapshot(
+                    scopeHash = scopeHash(scope),
+                    updatedAt = now,
+                    lastFullSyncAt = now,
+                    albums = knownSummaries.values.toList(),
+                )
+            }
+            savedSnapshot?.let { snapshot ->
+                indexStore?.let { store -> withContext(Dispatchers.IO) { store.save(snapshot) } }
+            }
+            _indexVersion.value = _indexVersion.value + 1
+            return true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        } finally {
+            syncMutex.unlock()
+        }
+    }
+
     private fun syncScopeLocked() {
         val current = client.credentials?.let {
             "${it.serverUrl.trimEnd('/')}|${it.username}|${it.authMode}|${it.apiKey}"
         }
         if (current != scopeKey) {
             scopeKey = current
+            persistedScope = null
+            lastFullSyncAt = 0L
             knownSummaries.clear()
             groupsByMember = emptyMap()
             indexDirty = true
+            loadPersistedLocked()
+        } else if (current != null && persistedScope != current) {
+            loadPersistedLocked()
         }
     }
+
+    private fun loadPersistedLocked() {
+        val current = scopeKey ?: return
+        if (persistedScope == current) return
+        persistedScope = current
+        val snapshot = indexStore?.load(scopeHash(current)) ?: return
+        if (snapshot.scopeHash != scopeHash(current)) return
+        for (album in snapshot.albums) {
+            if (album.id.isBlank()) continue
+            knownSummaries[album.id] = mergeSummary(knownSummaries[album.id], album)
+        }
+        lastFullSyncAt = snapshot.lastFullSyncAt
+        indexDirty = true
+        rebuildIndexLocked()
+    }
+
+    private fun scopeHash(scope: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(scope.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+            .take(32)
 
     private fun rebuildIndexLocked() {
         if (!indexDirty) return
@@ -215,6 +331,12 @@ class AlbumRepository(private val client: SubsonicClient) {
         displayArtist = displayArtist,
         recordLabels = recordLabels,
     )
+
+    private companion object {
+        const val PAGE_SIZE = 500
+        const val MAX_SYNC_ALBUMS = 100_000
+        const val FULL_SYNC_TTL_MS = 6 * 60 * 60 * 1000L
+    }
 
     private fun mergeLoadedAlbums(albums: List<AlbumWithSongs>): AlbumWithSongs {
         val base = albums.first()

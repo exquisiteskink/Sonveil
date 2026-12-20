@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.unit.sp
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.ArtistID3
@@ -79,6 +80,7 @@ fun ArtistScreen(
     val container = LocalContainer.current
     val metadata = container.metadata
     val player = LocalPlayer.current
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var artist by remember(artistId) { mutableStateOf<ArtistWithAlbums?>(null) }
@@ -119,6 +121,10 @@ fun ArtistScreen(
             error = libraryError(e)
             popularLoading = false
         }
+    }
+
+    LaunchedEffect(indexVersion) {
+        artist = artist?.let { a -> a.copy(album = container.albums.groupForDisplay(a.album)) }
     }
 
     val current = artist

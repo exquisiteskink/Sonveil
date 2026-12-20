@@ -183,6 +183,9 @@ private fun SonveilRoot(
     val p = LocalPalette.current
     val container = LocalContainer.current
     val playerState = LocalPlayerState.current
+    LaunchedEffect(loggedIn) {
+        if (loggedIn) container.albums.syncLibraryIndex()
+    }
     val hasCurrentSong by remember(playerState) {
         androidx.compose.runtime.derivedStateOf { playerState.value.current != null }
     }

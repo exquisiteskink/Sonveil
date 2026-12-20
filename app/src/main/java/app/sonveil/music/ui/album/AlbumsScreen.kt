@@ -32,7 +32,8 @@ fun AlbumsScreen(onBack: () -> Unit, onAlbum: (String) -> Unit) {
         client.getAlbumList2("alphabeticalByName", PAGE, offset, folder)
     }) }
     val page by pager.state.collectAsStateWithLifecycle()
-    val displayAlbums = remember(page.albums) { container.albums.groupForDisplay(page.albums) }
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
+    val displayAlbums = remember(page.albums, indexVersion) { container.albums.groupForDisplay(page.albums) }
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var folderId by remember { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()

@@ -101,7 +101,8 @@ fun SearchScreen(
     val searchUi by search.state.collectAsStateWithLifecycle()
     val query = searchUi.query
     val rawResult = searchUi.result
-    val result = remember(rawResult) { rawResult.copy(album = container.albums.groupForDisplay(rawResult.album)) }
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
+    val result = remember(rawResult, indexVersion) { rawResult.copy(album = container.albums.groupForDisplay(rawResult.album)) }
     val suggestions = result
     var searchFocused by remember { mutableStateOf(false) }
     var recentQueries by remember { mutableStateOf(container.recentSearches.list()) }

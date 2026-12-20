@@ -2,6 +2,7 @@ package app.sonveil.music
 
 import android.content.Context
 import app.sonveil.music.data.album.AlbumRepository
+import app.sonveil.music.data.album.SharedPreferencesAlbumIndexStore
 import app.sonveil.music.data.auth.CredentialStore
 import app.sonveil.music.data.auth.StoredCredentials
 import app.sonveil.music.data.player.AudioOutputMonitor
@@ -21,7 +22,7 @@ import kotlinx.coroutines.CancellationException
 class AppContainer(context: Context) {
     val credentials = CredentialStore(context)
     val client = SubsonicClient()
-    val albums = AlbumRepository(client)
+    val albums = AlbumRepository(client, SharedPreferencesAlbumIndexStore(context.applicationContext))
     val metadata = MetadataRepository(client)
     val playerSettings = PlayerSettings(context.applicationContext)
     val outputs = AudioOutputMonitor(context.applicationContext, playerSettings)

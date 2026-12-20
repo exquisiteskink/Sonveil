@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.ArtistID3
 import app.sonveil.music.data.remote.Genre
@@ -121,8 +122,9 @@ fun HomeScreen(
         }
     }
 
-    val recentDisplay = remember(recent) { container.albums.groupForDisplay(recent) }
-    val newestDisplay = remember(newest) { container.albums.groupForDisplay(newest) }
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
+    val recentDisplay = remember(recent, indexVersion) { container.albums.groupForDisplay(recent) }
+    val newestDisplay = remember(newest, indexVersion) { container.albums.groupForDisplay(newest) }
 
     val recentArtists = remember(recent) {
         val seen = LinkedHashSet<String>()
