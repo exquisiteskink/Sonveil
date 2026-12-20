@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.20 — 2026-12-20
+
+### Fixed
+- Fixed album, artist, favorites, and artwork lists failing to load on servers that return `musicFolderId` as a number in `AlbumID3` responses. The new index model now decodes both numeric and string `musicFolderId` values.
+
+### Validation
+- Album grouping, repository, model, and music-folder ID decoding tests: 33 pass.
+- Release build compiled and signed by GitHub Actions; `apksigner verify` passed.
+
 ## 1.3.19 — 2026-12-20
 
 ### What's new

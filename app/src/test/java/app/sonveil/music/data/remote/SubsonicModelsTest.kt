@@ -24,6 +24,14 @@ class SubsonicModelsTest {
         )
     }
 
+    @Test fun albumId3AndWithSongsDecodeNumericMusicFolderId() {
+        val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+        val album = json.decodeFromString<AlbumID3>("""{"id":"a1","musicFolderId":1}""")
+        assertEquals("1", album.musicFolderId)
+        val full = json.decodeFromString<AlbumWithSongs>("""{"id":"a1","musicFolderId":1}""")
+        assertEquals("1", full.musicFolderId)
+    }
+
     @Test fun sampleRateLabelKeepsFractionalKhz() {
         assertEquals("44.1 kHz", Song(id = "a", samplingRate = 44_100).sampleRateLabel)
         assertEquals("22.05 kHz", Song(id = "a", samplingRate = 22_050).sampleRateLabel)

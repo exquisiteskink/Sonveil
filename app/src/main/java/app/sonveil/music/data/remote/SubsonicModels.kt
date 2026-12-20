@@ -122,6 +122,7 @@ data class AlbumID3(
     val version: String? = null,
     val sortName: String? = null,
     val displayArtist: String? = null,
+    @Serializable(with = FlexibleStringOrNullSerializer::class)
     val musicFolderId: String? = null,
     @Transient
     val isGrouped: Boolean = false,
@@ -157,6 +158,7 @@ data class AlbumWithSongs(
     val version: String? = null,
     val sortName: String? = null,
     val displayArtist: String? = null,
+    @Serializable(with = FlexibleStringOrNullSerializer::class)
     val musicFolderId: String? = null,
     @Transient
     val groupCoverArtIds: List<String> = emptyList(),
