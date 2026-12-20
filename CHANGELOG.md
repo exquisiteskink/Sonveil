@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.21 — 2026-12-20
+
+### Fixed
+- Fixed album, artist, favorites, and artwork lists failing to load on OpenSubsonic/Navidrome servers that return `releaseDate` and `originalReleaseDate` as `{year, month, day}` objects. Both album models now normalize object and string date forms.
+
+### Validation
+- Album grouping, repository, model, OpenSubsonic date/folder decoding tests: 34 pass.
+- Release build compiled and signed by GitHub Actions; `apksigner verify` passed.
+
 ## 1.3.20 — 2026-12-20
 
 ### Fixed

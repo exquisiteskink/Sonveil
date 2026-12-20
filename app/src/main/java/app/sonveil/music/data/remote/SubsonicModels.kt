@@ -116,7 +116,9 @@ data class AlbumID3(
     val genre: String? = null,
     val starred: String? = null,
     val musicBrainzId: String? = null,
+    @Serializable(with = FlexibleDateStringSerializer::class)
     val releaseDate: String? = null,
+    @Serializable(with = FlexibleDateStringSerializer::class)
     val originalReleaseDate: String? = null,
     val isCompilation: Boolean? = null,
     val version: String? = null,
@@ -152,7 +154,9 @@ data class AlbumWithSongs(
     val genre: String? = null,
     val starred: String? = null,
     val musicBrainzId: String? = null,
+    @Serializable(with = FlexibleDateStringSerializer::class)
     val releaseDate: String? = null,
+    @Serializable(with = FlexibleDateStringSerializer::class)
     val originalReleaseDate: String? = null,
     val isCompilation: Boolean? = null,
     val version: String? = null,

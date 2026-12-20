@@ -24,12 +24,29 @@ class SubsonicModelsTest {
         )
     }
 
-    @Test fun albumId3AndWithSongsDecodeNumericMusicFolderId() {
+    @Test fun albumId3AndWithSongsDecodeNumericMusicFolderIdAndItemDates() {
         val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
-        val album = json.decodeFromString<AlbumID3>("""{"id":"a1","musicFolderId":1}""")
+        val body = """{"id":"a1","musicFolderId":1,"releaseDate":{"year":2001,"month":3,"day":10},"originalReleaseDate":{"year":1999,"month":12}}"""
+        val album = json.decodeFromString<AlbumID3>(body)
         assertEquals("1", album.musicFolderId)
-        val full = json.decodeFromString<AlbumWithSongs>("""{"id":"a1","musicFolderId":1}""")
+        assertEquals("2001-03-10", album.releaseDate)
+        assertEquals("1999-12", album.originalReleaseDate)
+        val full = json.decodeFromString<AlbumWithSongs>(body)
         assertEquals("1", full.musicFolderId)
+        assertEquals("2001-03-10", full.releaseDate)
+        assertEquals("1999-12", full.originalReleaseDate)
+    }
+
+    @Test fun albumPathsMatchRealNavidromeStyleResponse() {
+        val json = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
+        val album = json.decodeFromString<AlbumID3>(
+            """{"id":"ad0f112b6dcf83de5e9cae85d07f0d35","name":"8-bit lagerfeuer","version":"Deluxe Edition","artist":"pornophonique","year":2007,"coverArt":"al-ad0f","starred":"2023-03-22T01:51:06Z","duration":1954,"playCount":97,"genre":"Hip-Hop","created":"2023-03-10T02:19:35Z","artistId":"91c3901ac465b9efc439e4be4270c2b6","songCount":8,"played":"2023-03-28T00:45:13Z","userRating":4,"recordLabels":[{"name":"Sony"}],"musicBrainzId":"189002e7-3285-4e2e-92a3-7f6c30d407a2","genres":[{"name":"Hip-Hop"}],"artists":[{"id":"ar-1","name":"Artist 1"}],"displayArtist":"Artist 1","releaseDate":{"year":2001,"month":3,"day":10},"originalReleaseDate":{"year":2001,"month":3,"day":10},"isCompilation":false,"musicFolderId":1}""",
+        )
+        assertEquals("8-bit lagerfeuer", album.name)
+        assertEquals("1", album.musicFolderId)
+        assertEquals("2001-03-10", album.releaseDate)
+        assertEquals("Artist 1", album.displayArtist)
+        assertEquals("ar-1", album.artists.single().id)
     }
 
     @Test fun sampleRateLabelKeepsFractionalKhz() {
