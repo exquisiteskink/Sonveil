@@ -53,6 +53,9 @@ data class AlbumGroup(
                 ?: albums.firstNotNullOfOrNull { it.displayArtist?.takeIf { value -> value.isNotBlank() } },
             artists = if (base.artists.isNotEmpty()) base.artists
                 else albums.firstNotNullOfOrNull { it.artists.takeIf { list -> list.isNotEmpty() } }.orEmpty(),
+            musicFolderId = base.musicFolderId?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.musicFolderId?.takeIf { value -> value.isNotBlank() } },
+            isGrouped = true,
             recordLabels = if (labels.isNotEmpty()) labels else base.recordLabels,
         )
     }
@@ -90,6 +93,9 @@ object AlbumGrouping {
 
     fun canMerge(a: AlbumID3, b: AlbumID3): Boolean {
         if (a.id == b.id) return true
+        val folderA = a.musicFolderId?.trim()?.takeIf { it.isNotEmpty() }
+        val folderB = b.musicFolderId?.trim()?.takeIf { it.isNotEmpty() }
+        if (folderA != null && folderB != null && folderA != folderB) return false
         val mbA = normalizedMbid(a)
         val mbB = normalizedMbid(b)
         if (!editionsCompatible(a, b) || !datesCompatible(a, b) || !compilationsCompatible(a, b)) return false

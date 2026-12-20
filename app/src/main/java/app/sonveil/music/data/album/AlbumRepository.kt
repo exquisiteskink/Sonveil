@@ -58,7 +58,7 @@ class AlbumRepository(
             syncScopeLocked()
             var changed = false
             for (album in albums) {
-                if (album.id.isBlank()) continue
+                if (album.id.isBlank() || album.isGrouped) continue
                 val merged = mergeSummary(knownSummaries[album.id], album)
                 if (knownSummaries[album.id] != merged) {
                     knownSummaries[album.id] = merged
@@ -69,8 +69,12 @@ class AlbumRepository(
             rebuildIndexLocked()
             val displayed = LinkedHashMap<String, AlbumID3>()
             for (album in albums) {
-                val group = groupsByMember[album.id] ?: continue
-                if (group.key !in displayed) displayed[group.key] = group.displayAlbum()
+                val group = groupsByMember[album.id]
+                if (group != null) {
+                    if (group.key !in displayed) displayed[group.key] = group.displayAlbum()
+                } else if (album.isGrouped) {
+                    displayed[album.id] = album
+                }
             }
             return displayed.values.toList()
         }
@@ -167,22 +171,36 @@ class AlbumRepository(
             val now = System.currentTimeMillis()
             if (!force && previousSyncAt > 0L && now - previousSyncAt < FULL_SYNC_TTL_MS) return false
 
+            val folders = try {
+                client.getMusicFolders()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
+            }
+            val folderIds: List<String?> = folders
+                .map { it.id.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+                .let { if (it.isEmpty()) listOf(null) else it }
             val fetched = ArrayList<AlbumID3>()
             val seen = HashSet<String>()
-            var offset = 0
-            while (true) {
-                val page = client.getAlbumList2("alphabeticalByName", PAGE_SIZE, offset)
-                if (page.isEmpty()) break
-                var added = 0
-                for (album in page) {
-                    if (album.id.isNotBlank() && seen.add(album.id)) {
-                        fetched.add(album)
-                        added++
+            for (folderId in folderIds) {
+                var offset = 0
+                while (true) {
+                    val page = client.getAlbumList2("alphabeticalByName", PAGE_SIZE, offset, folderId)
+                    if (page.isEmpty()) break
+                    var added = 0
+                    for (album in page) {
+                        if (album.id.isNotBlank() && seen.add(album.id)) {
+                            fetched.add(album)
+                            added++
+                        }
                     }
+                    if (added == 0) break
+                    offset += page.size
+                    if (offset > MAX_SYNC_ALBUMS) break
                 }
-                if (added == 0) break
-                offset += page.size
-                if (offset > MAX_SYNC_ALBUMS) break
             }
 
             synchronized(lock) {
@@ -282,7 +300,7 @@ class AlbumRepository(
         if (persistedScope == current) return
         persistedScope = current
         val snapshot = indexStore?.load(scopeHash(current)) ?: return
-        if (snapshot.scopeHash != scopeHash(current)) return
+        if (snapshot.scopeHash != scopeHash(current) || snapshot.version < INDEX_VERSION) return
         for (album in snapshot.albums) {
             if (album.id.isBlank()) continue
             knownSummaries[album.id] = mergeSummary(knownSummaries[album.id], album)
@@ -350,6 +368,7 @@ class AlbumRepository(
             version = incoming.version?.takeIf { it.isNotBlank() } ?: old.version,
             sortName = incoming.sortName?.takeIf { it.isNotBlank() } ?: old.sortName,
             displayArtist = incoming.displayArtist?.takeIf { it.isNotBlank() } ?: old.displayArtist,
+            musicFolderId = incoming.musicFolderId?.takeIf { it.isNotBlank() } ?: old.musicFolderId,
             recordLabels = if (incoming.recordLabels.isNotEmpty()) incoming.recordLabels else old.recordLabels,
         )
     }
@@ -374,10 +393,12 @@ class AlbumRepository(
         version = version,
         sortName = sortName,
         displayArtist = displayArtist,
+        musicFolderId = musicFolderId,
         recordLabels = recordLabels,
     )
 
     private companion object {
+        const val INDEX_VERSION = 2
         const val PAGE_SIZE = 500
         const val MAX_SYNC_ALBUMS = 100_000
         const val FULL_SYNC_TTL_MS = 6 * 60 * 60 * 1000L
@@ -423,6 +444,8 @@ class AlbumRepository(
                 ?: albums.firstNotNullOfOrNull { it.sortName?.takeIf { value -> value.isNotBlank() } },
             displayArtist = base.displayArtist?.takeIf { it.isNotBlank() }
                 ?: albums.firstNotNullOfOrNull { it.displayArtist?.takeIf { value -> value.isNotBlank() } },
+            musicFolderId = base.musicFolderId?.takeIf { it.isNotBlank() }
+                ?: albums.firstNotNullOfOrNull { it.musicFolderId?.takeIf { value -> value.isNotBlank() } },
             recordLabels = if (labels.isNotEmpty()) labels else base.recordLabels,
             song = mergedSongs,
         )

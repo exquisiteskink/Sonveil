@@ -1,6 +1,7 @@
 package app.sonveil.music.data.remote
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.Transient
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -121,6 +122,9 @@ data class AlbumID3(
     val version: String? = null,
     val sortName: String? = null,
     val displayArtist: String? = null,
+    val musicFolderId: String? = null,
+    @Transient
+    val isGrouped: Boolean = false,
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
 ) {
@@ -151,6 +155,7 @@ data class AlbumWithSongs(
     val version: String? = null,
     val sortName: String? = null,
     val displayArtist: String? = null,
+    val musicFolderId: String? = null,
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
     @Serializable(with = SongListSerializer::class)

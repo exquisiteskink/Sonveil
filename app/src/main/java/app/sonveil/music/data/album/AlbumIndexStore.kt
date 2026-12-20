@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class AlbumIndexSnapshot(
-    val version: Int = 1,
+    val version: Int = 2,
     val scopeHash: String,
     val updatedAt: Long = 0L,
     val lastFullSyncAt: Long = 0L,

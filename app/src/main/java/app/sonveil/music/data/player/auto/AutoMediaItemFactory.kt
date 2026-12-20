@@ -96,7 +96,8 @@ class AutoMediaItemFactory(
         mediaId = AutoBrowseIds.album(album.id),
         title = album.displayName,
         subtitle = album.artist,
-        artworkId = album.coverArt ?: album.id,
+        artworkId = album.id,
+        albumArtwork = true,
         mediaType = MediaMetadata.MEDIA_TYPE_ALBUM,
         isPlayable = true,
     )
@@ -144,12 +145,16 @@ class AutoMediaItemFactory(
         title: String,
         subtitle: String? = null,
         artworkId: String? = null,
+        albumArtwork: Boolean = false,
         iconRes: Int? = null,
         mediaType: Int = MediaMetadata.MEDIA_TYPE_FOLDER_MIXED,
         isPlayable: Boolean = false,
     ): MediaItem {
         val art = when {
-            artworkId != null -> CoverArtContentProvider.authorizedContentUri(artworkId, 400, client.credentials, client.artworkNamespace)
+            artworkId != null && albumArtwork ->
+                CoverArtContentProvider.authorizedAlbumContentUri(artworkId, 400, client.credentials, client.artworkNamespace)
+            artworkId != null ->
+                CoverArtContentProvider.authorizedContentUri(artworkId, 400, client.credentials, client.artworkNamespace)
             iconRes != null -> Uri.parse("android.resource://$packageName/$iconRes")
             else -> null
         }

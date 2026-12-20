@@ -75,6 +75,11 @@ class AlbumRepositoryTest {
             server.dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val url = request.requestUrl ?: return MockResponse().setResponseCode(500)
+                    if (url.encodedPath == "/rest/getMusicFolders") {
+                        return MockResponse().setBody(
+                            """{"subsonic-response":{"status":"ok","version":"1.16.1","musicFolders":{"musicFolder":[{"id":"f1","name":"Music"}]}}}""",
+                        )
+                    }
                     if (url.encodedPath != "/rest/getAlbumList2") return MockResponse().setResponseCode(404)
                     if (failList) return MockResponse().setResponseCode(500)
                     val offset = url.queryParameter("offset")?.toIntOrNull() ?: 0
@@ -91,23 +96,28 @@ class AlbumRepositoryTest {
             val client = clientFor(server)
             val repo = AlbumRepository(client, store)
             assertTrue(repo.syncLibraryIndex(force = true))
-            assertEquals(3, server.requestCount)
+            assertEquals(4, server.requestCount)
             assertEquals(1, repo.indexVersion.value)
             assertEquals(setOf("a1", "a2", "a3"), store.saved!!.albums.map { it.id }.toSet())
+            assertEquals(listOf("f1", "f1", "f1"), store.saved!!.albums.map { it.musicFolderId })
             assertEquals(2, repo.groupForAlbum("a1")?.albums?.size)
 
+            val foldersRequest = server.takeRequest()
+            assertEquals("/rest/getMusicFolders", foldersRequest.requestUrl?.encodedPath)
             val first = server.takeRequest()
+            assertEquals("/rest/getAlbumList2", first.requestUrl?.encodedPath)
             assertEquals("alphabeticalByName", first.requestUrl?.queryParameter("type"))
             assertEquals("500", first.requestUrl?.queryParameter("size"))
             assertEquals("0", first.requestUrl?.queryParameter("offset"))
+            assertEquals("f1", first.requestUrl?.queryParameter("musicFolderId"))
 
             assertFalse(repo.syncLibraryIndex())
-            assertEquals(3, server.requestCount)
+            assertEquals(4, server.requestCount)
 
             val restored = AlbumRepository(client, store)
             assertEquals(setOf("a1", "a2"), restored.groupForAlbum("a1")?.albums?.map { it.id }?.toSet())
             assertEquals(1, restored.groupForAlbum("a3")?.albums?.size)
-            assertEquals(3, server.requestCount)
+            assertEquals(4, server.requestCount)
 
             failList = true
             assertFalse(repo.syncLibraryIndex(force = true))
@@ -203,6 +213,25 @@ class AlbumRepositoryTest {
             val urls = repo.albumInfoImageUrls("a1")
             assertEquals(listOf("http://localhost:${server.port}/play/art/medium.jpg"), urls)
             assertEquals(listOf("a1", "a2"), requestedIds)
+        }
+    }
+
+    @Test fun repeatedlyGroupingDisplayAlbumsDoesNotInflateCounts() {
+        MockWebServer().use { server ->
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            val first = repo.groupForDisplay(listOf(album("a1"), album("a2")))
+            assertEquals(1, first.size)
+            assertEquals(4, first.single().songCount)
+            assertEquals(400, first.single().duration)
+            val display = first.single()
+            repeat(3) {
+                val regrouped = repo.groupForDisplay(listOf(display))
+                assertEquals(1, regrouped.size)
+                assertEquals(4, regrouped.single().songCount)
+                assertEquals(400, regrouped.single().duration)
+                assertEquals(4, repo.groupForAlbum("a1")?.displayAlbum()?.songCount)
+            }
         }
     }
 

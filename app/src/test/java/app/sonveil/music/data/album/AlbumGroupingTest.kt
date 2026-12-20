@@ -17,6 +17,7 @@ class AlbumGroupingTest {
         isCompilation: Boolean? = null,
         version: String? = null,
         coverArt: String? = null,
+        musicFolderId: String? = null,
         songCount: Int = 1,
         duration: Int = 100,
     ) = AlbumID3(
@@ -29,6 +30,7 @@ class AlbumGroupingTest {
         isCompilation = isCompilation,
         version = version,
         coverArt = coverArt,
+        musicFolderId = musicFolderId,
         songCount = songCount,
         duration = duration,
     )
@@ -45,6 +47,21 @@ class AlbumGroupingTest {
         assertEquals(9, display.songCount)
         assertEquals(900, display.duration)
         assertEquals("ca1", display.coverArt)
+    }
+
+    @Test fun differentMusicFoldersNeverMerge() {
+        assertTrue(AlbumGrouping.canMerge(
+            album("a1", musicFolderId = "f1"),
+            album("a2", musicFolderId = "f1"),
+        ))
+        assertFalse(AlbumGrouping.canMerge(
+            album("a1", musicFolderId = "f1"),
+            album("a2", musicFolderId = "f2"),
+        ))
+        assertEquals(2, AlbumGrouping.group(listOf(
+            album("a1", musicFolderId = "f1"),
+            album("a2", musicFolderId = "f2"),
+        )).size)
     }
 
     @Test fun sameTitleDifferentArtistStaysSeparate() {

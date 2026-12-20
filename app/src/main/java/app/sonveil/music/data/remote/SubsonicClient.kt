@@ -141,7 +141,11 @@ class SubsonicClient(
             "offset" to offset.toString(),
         )
         if (!musicFolderId.isNullOrBlank()) params += "musicFolderId" to musicFolderId
-        return get("getAlbumList2", *params.toTypedArray()).albumList2?.album.orEmpty()
+        val albums = get("getAlbumList2", *params.toTypedArray()).albumList2?.album.orEmpty()
+        return if (musicFolderId.isNullOrBlank()) albums
+        else albums.map { album ->
+            if (album.musicFolderId.isNullOrBlank()) album.copy(musicFolderId = musicFolderId) else album
+        }
     }
 
     suspend fun getArtists(): List<ArtistID3> =
