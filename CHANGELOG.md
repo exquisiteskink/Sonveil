@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.19 — 2026-12-20
+
+### What's new
+- Unified album grouping across Albums, Artists, Home, Search, Favorites, and Android Auto. Albums split into multiple server entries are shown as one group and opened into a merged, deduplicated track list.
+- A persistent, account-scoped album index is refreshed in the background after sign-in. The index is swept per music folder and hydrated off the main thread so grouping works across pages and sessions.
+- Album artwork now walks ordered library candidates (group member albums, tracks, and album IDs) before lazily resolving same-origin `getAlbumInfo2` images. Android Auto album tiles use album-mode artwork URIs and grouped albums try sibling cover IDs.
+
+### Fixed
+- Album grouping no longer merges albums from different music folders or differing nonblank artist IDs.
+- Re-feeding grouped display albums into the repository no longer inflates song counts or durations; loaded groups use exact deduplicated counts.
+- `AlbumScreen` and `ArtistAlbumsScreen` refresh when a background library sync completes.
+- Album-info artwork caching is account-scoped, does not cache empty failures, and empty successful library sweeps no longer wipe a populated index.
+- Metadata and artwork fallbacks: decoded HTML entities in artist biographies, filtered mismatched popular tracks, prevented album covers from being used as artist portraits, and scoped download progress to the correct collection.
+- Library index loading no longer blocks the UI thread, and persisted snapshots are ignored when the index schema changes.
+
+### Validation
+- Album grouping, repository, and model tests: 32 pass.
+- Debug compilation and targeted album/model tests pass on the host build.
+
 ## 1.3.17 — 2026-10-20
 
 ### Fixed
