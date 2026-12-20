@@ -11,12 +11,20 @@ data class AlbumGroup(
     val primary: AlbumID3 get() = albums.first()
     val albumIds: List<String> = albums.map { it.id }
 
-    /** Aggregate view used by shelves and lists; the full merged track list is loaded by AlbumRepository. */
-    fun displayAlbum(): AlbumID3 {
+    /**
+     * Aggregate view used by shelves and lists; the full merged track list is loaded by
+     * AlbumRepository. Pass [mergedSongCount]/[mergedDuration] when the deduplicated track
+     * list has been loaded so the summary cannot disagree with AlbumScreen.
+     */
+    fun displayAlbum(
+        mergedSongCount: Int? = null,
+        mergedDuration: Int? = null,
+    ): AlbumID3 {
         val base = primary
         if (albums.size == 1) return base
         val titleSource = albums.firstOrNull { rawTitle(it).isNotEmpty() }
-        val cover = albums.firstNotNullOfOrNull { it.coverArt?.takeIf { value -> value.isNotBlank() } }
+        val coverIds = albums.mapNotNull { it.coverArt?.takeIf { value -> value.isNotBlank() } }.distinct()
+        val cover = coverIds.firstOrNull()
         val year = albums.firstOrNull { it.year > 0 }?.year ?: base.year
         val genre = base.genre?.takeIf { it.isNotBlank() }
             ?: albums.firstNotNullOfOrNull { it.genre?.takeIf { value -> value.isNotBlank() } }
@@ -31,8 +39,9 @@ data class AlbumGroup(
             artistId = base.artistId?.takeIf { it.isNotBlank() }
                 ?: albums.firstNotNullOfOrNull { it.artistId?.takeIf { value -> value.isNotBlank() } },
             coverArt = cover ?: base.coverArt,
-            songCount = totalSongs.takeIf { it > 0 } ?: base.songCount,
-            duration = totalDuration.takeIf { it > 0 } ?: base.duration,
+            groupCoverArtIds = coverIds,
+            songCount = mergedSongCount ?: totalSongs.takeIf { it > 0 } ?: base.songCount,
+            duration = mergedDuration ?: totalDuration.takeIf { it > 0 } ?: base.duration,
             playCount = albums.maxOfOrNull { it.playCount } ?: base.playCount,
             year = year,
             genre = genre,
@@ -95,7 +104,10 @@ object AlbumGrouping {
         if (a.id == b.id) return true
         val folderA = a.musicFolderId?.trim()?.takeIf { it.isNotEmpty() }
         val folderB = b.musicFolderId?.trim()?.takeIf { it.isNotEmpty() }
-        if (folderA != null && folderB != null && folderA != folderB) return false
+        if (folderA != folderB) return false
+        val artistIdsA = artistIds(a)
+        val artistIdsB = artistIds(b)
+        if (artistIdsA.isNotEmpty() && artistIdsB.isNotEmpty() && artistIdsA.intersect(artistIdsB).isEmpty()) return false
         val mbA = normalizedMbid(a)
         val mbB = normalizedMbid(b)
         if (!editionsCompatible(a, b) || !datesCompatible(a, b) || !compilationsCompatible(a, b)) return false
@@ -133,6 +145,13 @@ object AlbumGrouping {
             ?: return ""
         val normalized = normalize(raw)
         return DISC_SUFFIX.replace(normalized, "").trim()
+    }
+
+    private fun artistIds(album: AlbumID3): Set<String> = buildSet {
+        album.artistId?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+        for (artist in album.artists) {
+            artist.id.trim().takeIf { it.isNotEmpty() }?.let(::add)
+        }
     }
 
     private fun artistKey(album: AlbumID3): String {

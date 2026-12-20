@@ -125,6 +125,8 @@ data class AlbumID3(
     val musicFolderId: String? = null,
     @Transient
     val isGrouped: Boolean = false,
+    @Transient
+    val groupCoverArtIds: List<String> = emptyList(),
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
 ) {
@@ -156,6 +158,8 @@ data class AlbumWithSongs(
     val sortName: String? = null,
     val displayArtist: String? = null,
     val musicFolderId: String? = null,
+    @Transient
+    val groupCoverArtIds: List<String> = emptyList(),
     @Serializable(with = RecordLabelListSerializer::class)
     val recordLabels: List<RecordLabel> = emptyList(),
     @Serializable(with = SongListSerializer::class)

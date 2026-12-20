@@ -19,7 +19,9 @@ internal class AutoBrowseTree(
 
     private suspend fun ensureCredentials(): Boolean {
         if (client.credentials == null) container.restoreSession()
-        return client.credentials != null
+        if (client.credentials == null) return false
+        container.albums.hydrateIndex()
+        return true
     }
 
     fun rootItem(): MediaItem = items.root()

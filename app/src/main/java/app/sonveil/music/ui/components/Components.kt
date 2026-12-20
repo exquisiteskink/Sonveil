@@ -306,7 +306,14 @@ fun AlbumCard(
             .width(width)
             .pressScale(onClick),
     ) {
-        CoverArt(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), album.displayName, corner = 6.dp, fallbackCoverIds = listOf(album.id), albumId = album.id)
+        CoverArt(
+            album.coverArt,
+            Modifier.fillMaxWidth().aspectRatio(1f),
+            album.displayName,
+            corner = 6.dp,
+            fallbackCoverIds = (album.groupCoverArtIds + listOf(album.id)).distinct(),
+            albumId = album.id,
+        )
         Spacer(Modifier.height(8.dp))
         Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Text(album.artist.orEmpty(), color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
@@ -577,7 +584,14 @@ fun AlbumListRow(album: AlbumID3, onClick: () -> Unit, modifier: Modifier = Modi
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(album.coverArt, Modifier.size(48.dp), album.displayName, corner = 3.dp, fallbackCoverIds = listOf(album.id), albumId = album.id)
+        CoverArt(
+            album.coverArt,
+            Modifier.size(48.dp),
+            album.displayName,
+            corner = 3.dp,
+            fallbackCoverIds = (album.groupCoverArtIds + listOf(album.id)).distinct(),
+            albumId = album.id,
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp)

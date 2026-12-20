@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -83,11 +84,12 @@ fun AlbumScreen(
     val container = LocalContainer.current
     val dlState by container.downloads.state.collectAsState()
     val p = LocalPalette.current
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
     var detail by remember(albumId) { mutableStateOf<AlbumGroupDetail?>(null) }
     var error by remember(albumId) { mutableStateOf<String?>(null) }
 
     var retryEpoch by remember(albumId) { mutableIntStateOf(0) }
-    LaunchedEffect(albumId, retryEpoch) {
+    LaunchedEffect(albumId, retryEpoch, indexVersion) {
         error = null
         detail = null
         try {
@@ -144,8 +146,9 @@ fun AlbumScreen(
                         .border(2.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(8.dp)),
                     current.displayName,
                     corner = 8.dp,
-                    fallbackCoverIds = songs.mapNotNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
-                        .distinct().take(3) + listOf(current.id),
+                    fallbackCoverIds = (current.groupCoverArtIds +
+                        songs.mapNotNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
+                            .distinct().take(3) + listOf(current.id)).distinct(),
                     albumId = current.id,
                 )
                 Spacer(Modifier.weight(1f))

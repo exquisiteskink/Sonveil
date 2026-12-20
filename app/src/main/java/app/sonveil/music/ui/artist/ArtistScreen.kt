@@ -309,11 +309,12 @@ fun ArtistAlbumsScreen(
     val client = LocalClient.current
     val container = LocalContainer.current
     val p = LocalPalette.current
+    val indexVersion by container.albums.indexVersion.collectAsStateWithLifecycle()
     var albums by remember(artistId) { mutableStateOf<List<AlbumID3>>(emptyList()) }
     var loading by remember(artistId) { mutableStateOf(true) }
     var error by remember(artistId) { mutableStateOf<String?>(null) }
     var retry by remember(artistId) { mutableIntStateOf(0) }
-    LaunchedEffect(artistId, retry) {
+    LaunchedEffect(artistId, retry, indexVersion) {
         loading = true
         val result = readKeeping(albums) {
             container.albums.groupForDisplay(client.getArtist(artistId).album)

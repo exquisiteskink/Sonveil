@@ -38,7 +38,7 @@ class AlbumGroupingTest {
     @Test fun mergesSameTitleAndArtistAcrossServerIds() {
         val groups = AlbumGrouping.group(listOf(
             album("a1", songCount = 5, duration = 500, coverArt = "ca1"),
-            album("a2", songCount = 4, duration = 400),
+            album("a2", songCount = 4, duration = 400, coverArt = "ca2"),
         ))
         assertEquals(1, groups.size)
         assertEquals(listOf("a1", "a2"), groups.single().albumIds)
@@ -47,6 +47,10 @@ class AlbumGroupingTest {
         assertEquals(9, display.songCount)
         assertEquals(900, display.duration)
         assertEquals("ca1", display.coverArt)
+        assertEquals(listOf("ca1", "ca2"), display.groupCoverArtIds)
+        val merged = groups.single().displayAlbum(mergedSongCount = 8, mergedDuration = 800)
+        assertEquals(8, merged.songCount)
+        assertEquals(800, merged.duration)
     }
 
     @Test fun differentMusicFoldersNeverMerge() {
@@ -62,6 +66,21 @@ class AlbumGroupingTest {
             album("a1", musicFolderId = "f1"),
             album("a2", musicFolderId = "f2"),
         )).size)
+        assertFalse(AlbumGrouping.canMerge(
+            album("a1", musicFolderId = "f1"),
+            album("a2", musicFolderId = null),
+        ))
+    }
+
+    @Test fun sameNameDifferentArtistIdsDoNotMerge() {
+        assertFalse(AlbumGrouping.canMerge(
+            album("a1").copy(artistId = "ar1"),
+            album("a2").copy(artistId = "ar2"),
+        ))
+        assertTrue(AlbumGrouping.canMerge(
+            album("a1").copy(artistId = "ar1"),
+            album("a2").copy(artistId = "ar1"),
+        ))
     }
 
     @Test fun sameTitleDifferentArtistStaysSeparate() {

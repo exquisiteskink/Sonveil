@@ -41,8 +41,10 @@ class AlbumRepository(
 ) {
     private val lock = Any()
     private val syncMutex = Mutex()
+    private val indexLoadMutex = Mutex()
     private val albumInfoMutex = Mutex()
     private val albumInfoCache = mutableMapOf<String, List<String>>()
+    private val mergedStats = mutableMapOf<String, Pair<Int, Int>>()
     private val _indexVersion = MutableStateFlow(0)
     val indexVersion: StateFlow<Int> = _indexVersion.asStateFlow()
     private var scopeKey: String? = null
@@ -65,13 +67,19 @@ class AlbumRepository(
                     changed = true
                 }
             }
-            if (changed) indexDirty = true
+            if (changed) {
+                indexDirty = true
+                mergedStats.clear()
+            }
             rebuildIndexLocked()
             val displayed = LinkedHashMap<String, AlbumID3>()
             for (album in albums) {
                 val group = groupsByMember[album.id]
                 if (group != null) {
-                    if (group.key !in displayed) displayed[group.key] = group.displayAlbum()
+                    if (group.key !in displayed) {
+                        val stats = mergedStats[group.key]
+                        displayed[group.key] = group.displayAlbum(stats?.first, stats?.second)
+                    }
                 } else if (album.isGrouped) {
                     displayed[album.id] = album
                 }
@@ -88,7 +96,11 @@ class AlbumRepository(
         }
     }
 
-    fun displayAlbumFor(albumId: String): AlbumID3? = groupForAlbum(albumId)?.displayAlbum()
+    fun displayAlbumFor(albumId: String): AlbumID3? {
+        val group = groupForAlbum(albumId) ?: return null
+        val stats = synchronized(lock) { mergedStats[group.key] }
+        return group.displayAlbum(stats?.first, stats?.second)
+    }
 
     suspend fun loadAlbumGroup(albumId: String): AlbumGroupDetail {
         val knownGroup = groupForAlbum(albumId)
@@ -124,8 +136,13 @@ class AlbumRepository(
             throw error
         }
         registerSummaries(loaded)
+        val merged = mergeLoadedAlbums(loaded)
+        val groupKey = groupForAlbum(memberIds.firstOrNull() ?: loaded.first().id)?.key
+        if (groupKey != null) {
+            synchronized(lock) { mergedStats[groupKey] = merged.songCount to merged.duration }
+        }
         return AlbumGroupDetail(
-            album = mergeLoadedAlbums(loaded),
+            album = merged,
             failedAlbumIds = failed,
             memberAlbumIds = memberIds,
         )
@@ -145,7 +162,54 @@ class AlbumRepository(
             }
             if (changed) {
                 indexDirty = true
+                mergedStats.clear()
                 rebuildIndexLocked()
+            }
+        }
+    }
+
+    /**
+     * Loads the account-scoped persisted snapshot off the main thread. Call before the full
+     * sweep (and from the app shell after login) so Compose never decodes a large JSON snapshot.
+     */
+    suspend fun hydrateIndex() {
+        val initialScope = synchronized(lock) {
+            syncScopeLocked()
+            scopeKey
+        } ?: return
+        if (synchronized(lock) { persistedScope == initialScope }) return
+        indexLoadMutex.withLock {
+            val scope = synchronized(lock) {
+                syncScopeLocked()
+                scopeKey
+            } ?: return
+            if (synchronized(lock) { persistedScope == scope }) return
+            val snapshot = try {
+                withContext(Dispatchers.IO) { indexStore?.load(scopeHash(scope)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (snapshot == null) {
+                synchronized(lock) { if (scopeKey == scope) persistedScope = scope }
+                return
+            }
+            synchronized(lock) {
+                syncScopeLocked()
+                val current = scopeKey
+                if (current != scope || persistedScope == current) return
+                persistedScope = current
+                if (snapshot.scopeHash != scopeHash(current) || snapshot.version < INDEX_VERSION) return
+                for (album in snapshot.albums) {
+                    if (album.id.isBlank()) continue
+                    knownSummaries[album.id] = mergeSummary(knownSummaries[album.id], album)
+                }
+                lastFullSyncAt = snapshot.lastFullSyncAt
+                mergedStats.clear()
+                indexDirty = true
+                rebuildIndexLocked()
+                _indexVersion.value = _indexVersion.value + 1
             }
         }
     }
@@ -157,6 +221,7 @@ class AlbumRepository(
      */
     suspend fun syncLibraryIndex(force: Boolean = false): Boolean {
         if (client.credentials == null) return false
+        hydrateIndex()
         if (!syncMutex.tryLock()) return false
         var savedSnapshot: AlbumIndexSnapshot? = null
         try {
@@ -206,6 +271,7 @@ class AlbumRepository(
             synchronized(lock) {
                 if (scopeKey != scope) return false
                 syncScopeLocked()
+                if (fetched.isEmpty() && knownSummaries.isNotEmpty()) return false
                 val previous = knownSummaries
                 val next = LinkedHashMap<String, AlbumID3>(fetched.size)
                 for (album in fetched) {
@@ -214,8 +280,10 @@ class AlbumRepository(
                 knownSummaries.clear()
                 knownSummaries.putAll(next)
                 groupsByMember = emptyMap()
+                mergedStats.clear()
                 indexDirty = true
                 lastFullSyncAt = now
+                persistedScope = scope
                 rebuildIndexLocked()
                 savedSnapshot = AlbumIndexSnapshot(
                     scopeHash = scopeHash(scope),
@@ -244,7 +312,11 @@ class AlbumRepository(
      */
     suspend fun albumInfoImageUrls(albumId: String): List<String> {
         if (albumId.isBlank()) return emptyList()
-        val memberIds = groupForAlbum(albumId)?.albumIds ?: listOf(albumId)
+        val (scope, memberIds) = synchronized(lock) {
+            syncScopeLocked()
+            scopeKey to (groupForAlbum(albumId)?.albumIds ?: listOf(albumId))
+        }
+        if (scope == null) return emptyList()
         albumInfoMutex.withLock {
             val cached = synchronized(lock) { albumInfoCache[albumId] }
             if (cached != null) return cached
@@ -269,11 +341,16 @@ class AlbumRepository(
                 }
             }
             val resolved = result.toList()
-            synchronized(lock) {
+            val sameScope = synchronized(lock) {
                 syncScopeLocked()
-                albumInfoCache[albumId] = resolved
+                if (scopeKey != scope) {
+                    false
+                } else {
+                    if (resolved.isNotEmpty()) albumInfoCache[albumId] = resolved
+                    true
+                }
             }
-            return resolved
+            return if (sameScope) resolved else emptyList()
         }
     }
 
@@ -288,26 +365,9 @@ class AlbumRepository(
             knownSummaries.clear()
             groupsByMember = emptyMap()
             albumInfoCache.clear()
+            mergedStats.clear()
             indexDirty = true
-            loadPersistedLocked()
-        } else if (current != null && persistedScope != current) {
-            loadPersistedLocked()
         }
-    }
-
-    private fun loadPersistedLocked() {
-        val current = scopeKey ?: return
-        if (persistedScope == current) return
-        persistedScope = current
-        val snapshot = indexStore?.load(scopeHash(current)) ?: return
-        if (snapshot.scopeHash != scopeHash(current) || snapshot.version < INDEX_VERSION) return
-        for (album in snapshot.albums) {
-            if (album.id.isBlank()) continue
-            knownSummaries[album.id] = mergeSummary(knownSummaries[album.id], album)
-        }
-        lastFullSyncAt = snapshot.lastFullSyncAt
-        indexDirty = true
-        rebuildIndexLocked()
     }
 
     private fun scopeHash(scope: String): String =
@@ -412,7 +472,8 @@ class AlbumRepository(
             ?: albums.sumOf { it.duration }
         val labels = albums.flatMap { it.recordLabels }
             .distinctBy { it.name.trim().lowercase(Locale.ROOT) }
-        val cover = albums.firstNotNullOfOrNull { it.coverArt?.takeIf { value -> value.isNotBlank() } }
+        val coverIds = albums.mapNotNull { it.coverArt?.takeIf { value -> value.isNotBlank() } }.distinct()
+        val cover = coverIds.firstOrNull()
         return base.copy(
             name = titleSource?.displayName ?: base.displayName,
             title = base.title?.takeIf { it.isNotBlank() }
@@ -424,6 +485,7 @@ class AlbumRepository(
             artists = albums.flatMap { it.artists }.distinctBy { it.id }
                 .ifEmpty { base.artists },
             coverArt = cover ?: base.coverArt,
+            groupCoverArtIds = coverIds,
             songCount = if (mergedSongs.isNotEmpty()) mergedSongs.size else albums.sumOf { it.songCount },
             duration = duration,
             year = albums.firstOrNull { it.year > 0 }?.year ?: base.year,

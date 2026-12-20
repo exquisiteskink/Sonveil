@@ -87,8 +87,18 @@ class CoverArtContentProvider : ContentProvider() {
                 null
             }
 
-            coverId?.let { container.client.coverUrl(it, parsed.size, credentials) }?.let { url ->
-                openUrl(url)?.let { return it }
+            val groupCoverIds = if (parsed.isAlbum) {
+                container.albums.groupForAlbum(parsed.coverId)?.albums
+                    ?.mapNotNull { it.coverArt?.takeIf { id -> id.isNotBlank() } }
+                    ?.distinct()
+                    .orEmpty()
+            } else {
+                emptyList()
+            }
+            for (id in (listOfNotNull(coverId) + groupCoverIds).distinct()) {
+                container.client.coverUrl(id, parsed.size, credentials)?.let { url ->
+                    openUrl(url)?.let { return it }
+                }
             }
             if (parsed.isAlbum) {
                 val infoUrls = try {

@@ -115,6 +115,8 @@ class AlbumRepositoryTest {
             assertEquals(4, server.requestCount)
 
             val restored = AlbumRepository(client, store)
+            restored.hydrateIndex()
+            assertEquals(1, restored.indexVersion.value)
             assertEquals(setOf("a1", "a2"), restored.groupForAlbum("a1")?.albums?.map { it.id }?.toSet())
             assertEquals(1, restored.groupForAlbum("a3")?.albums?.size)
             assertEquals(4, server.requestCount)
@@ -141,6 +143,31 @@ class AlbumRepositoryTest {
         )
         val decoded = json.decodeFromString<AlbumIndexSnapshot>(json.encodeToString(snapshot))
         assertEquals(snapshot, decoded)
+    }
+
+    @Test fun albumInfoImagesEmptyFailureIsNotCached() = runBlocking {
+        MockWebServer().use { server ->
+            var fail = true
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl?.encodedPath != "/rest/getAlbumInfo2") {
+                        return MockResponse().setResponseCode(404)
+                    }
+                    if (fail) return MockResponse().setResponseCode(500)
+                    return MockResponse().setBody(
+                        """{"subsonic-response":{"status":"ok","version":"1.16.1","albumInfo":{
+                            "largeImageUrl":"http://localhost:${server.port}/play/art/large.jpg"
+                        }}}""",
+                    )
+                }
+            }
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            assertEquals(emptyList<String>(), repo.albumInfoImageUrls("a1"))
+            fail = false
+            assertEquals(listOf("http://localhost:${server.port}/play/art/large.jpg"), repo.albumInfoImageUrls("a1"))
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test fun albumInfoImagesFallbackToSameOriginCandidatesAndCache() = runBlocking {
@@ -259,6 +286,9 @@ class AlbumRepositoryTest {
             assertEquals(3, detail.album.songCount)
             assertEquals(300, detail.album.duration)
             assertFalse(detail.incomplete)
+            val loadedDisplay = repo.groupForDisplay(listOf(album("a1"), album("a2")))
+            assertEquals(3, loadedDisplay.single().songCount)
+            assertEquals(300, loadedDisplay.single().duration)
             assertEquals(setOf("a1", "a2"), setOf(
                 server.takeRequest().requestUrl?.queryParameter("id"),
                 server.takeRequest().requestUrl?.queryParameter("id"),
@@ -297,6 +327,32 @@ class AlbumRepositoryTest {
                 threw = true
             }
             assertTrue(threw)
+        }
+    }
+
+    @Test fun emptyFullSyncDoesNotWipeExistingIndex() = runBlocking {
+        MockWebServer().use { server ->
+            var empty = false
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val url = request.requestUrl ?: return MockResponse().setResponseCode(500)
+                    if (url.encodedPath == "/rest/getMusicFolders") {
+                        return MockResponse().setBody(
+                            """{"subsonic-response":{"status":"ok","version":"1.16.1","musicFolders":{"musicFolder":[{"id":"f1","name":"Music"}]}}}""",
+                        )
+                    }
+                    if (url.encodedPath != "/rest/getAlbumList2") return MockResponse().setResponseCode(404)
+                    if (empty) return MockResponse().setBody(albumListResponse())
+                    return MockResponse().setBody(albumListResponse(albumJson("a1")))
+                }
+            }
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            assertTrue(repo.syncLibraryIndex(force = true))
+            assertEquals(1, repo.groupForAlbum("a1")?.albums?.size)
+            empty = true
+            assertFalse(repo.syncLibraryIndex(force = true))
+            assertEquals(1, repo.groupForAlbum("a1")?.albums?.size)
         }
     }
 
