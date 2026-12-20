@@ -59,6 +59,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +84,7 @@ import app.sonveil.music.data.remote.Playlist
 import app.sonveil.music.data.remote.Song
 import app.sonveil.music.data.remote.formatDuration
 import app.sonveil.music.ui.theme.LocalClient
+import app.sonveil.music.ui.theme.LocalContainer
 import app.sonveil.music.ui.theme.LocalPalette
 import app.sonveil.music.ui.theme.LocalPlayer
 import app.sonveil.music.ui.theme.LocalPlayerState
@@ -135,13 +137,15 @@ fun CoverArt(
     imageUrl: String? = null,
     imageUrls: List<String> = emptyList(),
     fallbackCoverIds: List<String> = emptyList(),
+    albumId: String? = null,
     artworkUri: Uri? = null,
 ) {
     val client = LocalClient.current
+    val container = LocalContainer.current
     val context = LocalContext.current
     val p = LocalPalette.current
     val credentials = client.credentials
-    val sources = remember(client, credentials, coverId, imageUrl, imageUrls, fallbackCoverIds, artworkUri) {
+    val localSources = remember(client, credentials, coverId, imageUrl, imageUrls, fallbackCoverIds, artworkUri) {
         if (artworkUri != null) {
             listOf(artworkUri)
         } else {
@@ -153,9 +157,18 @@ fun CoverArt(
             (urls + coverIds.mapNotNull { client.coverUrl(it, 600) }).distinct()
         }
     }
-    var sourceIndex by remember(sources) { mutableStateOf(0) }
+    var infoSources by remember(albumId, credentials) { mutableStateOf<List<String>>(emptyList()) }
+    var infoRequested by remember(albumId, credentials) { mutableStateOf(false) }
+    val sources = remember(localSources, infoSources) { (localSources + infoSources).distinct() }
+    var sourceIndex by remember(localSources, albumId, credentials) { mutableStateOf(0) }
     val source = sources.getOrNull(sourceIndex)
     var imageLoaded by remember(source) { mutableStateOf(false) }
+    LaunchedEffect(albumId, credentials, sourceIndex, localSources.size) {
+        if (albumId != null && artworkUri == null && sourceIndex >= localSources.size && !infoRequested) {
+            infoRequested = true
+            infoSources = container.albums.albumInfoImageUrls(albumId)
+        }
+    }
     val request = remember(context, source) {
         ImageRequest.Builder(context)
             .data(source)
@@ -293,7 +306,7 @@ fun AlbumCard(
             .width(width)
             .pressScale(onClick),
     ) {
-        CoverArt(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), album.displayName, corner = 6.dp, fallbackCoverIds = listOf(album.id))
+        CoverArt(album.coverArt, Modifier.fillMaxWidth().aspectRatio(1f), album.displayName, corner = 6.dp, fallbackCoverIds = listOf(album.id), albumId = album.id)
         Spacer(Modifier.height(8.dp))
         Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, fontSize = 14.sp)
         Text(album.artist.orEmpty(), color = p.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
@@ -389,7 +402,7 @@ fun SongRow(
             )
         }
         if (showCover) {
-            CoverArt(song.coverArt, Modifier.size(48.dp), song.title, corner = 4.dp, fallbackCoverIds = listOfNotNull(song.albumId))
+            CoverArt(song.coverArt, Modifier.size(48.dp), song.title, corner = 4.dp, fallbackCoverIds = listOfNotNull(song.albumId), albumId = song.albumId)
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
@@ -564,7 +577,7 @@ fun AlbumListRow(album: AlbumID3, onClick: () -> Unit, modifier: Modifier = Modi
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CoverArt(album.coverArt, Modifier.size(48.dp), album.displayName, corner = 3.dp, fallbackCoverIds = listOf(album.id))
+        CoverArt(album.coverArt, Modifier.size(48.dp), album.displayName, corner = 3.dp, fallbackCoverIds = listOf(album.id), albumId = album.id)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(album.displayName, color = p.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 16.sp)

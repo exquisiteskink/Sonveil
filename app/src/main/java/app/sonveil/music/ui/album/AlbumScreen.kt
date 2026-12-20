@@ -146,6 +146,7 @@ fun AlbumScreen(
                     corner = 8.dp,
                     fallbackCoverIds = songs.mapNotNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
                         .distinct().take(3) + listOf(current.id),
+                    albumId = current.id,
                 )
                 Spacer(Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.End) {

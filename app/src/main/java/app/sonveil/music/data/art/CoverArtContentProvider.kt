@@ -67,6 +67,8 @@ class CoverArtContentProvider : ContentProvider() {
                             val album = container.client.getAlbum(parsed.coverId)
                             album.coverArt?.takeIf { it.isNotBlank() }
                                 ?: album.song.firstNotNullOfOrNull { it.coverArt?.takeIf { cover -> cover.isNotBlank() } }
+                                ?: container.albums.groupForAlbum(parsed.coverId)?.displayAlbum()?.coverArt
+                                    ?.takeIf { it.isNotBlank() }
                         }
                     }
                     if (container.client.artworkNamespace != namespace) {
@@ -75,10 +77,39 @@ class CoverArtContentProvider : ContentProvider() {
                     cover
                 }
             } else parsed.coverId
-            val url = container.client.coverUrl(coverId, parsed.size, credentials)
-                ?: throw FileNotFoundException("Album cover not available")
-            cache.withFile(url) { file ->
-                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            var lastError: Throwable? = null
+            fun openUrl(url: String): ParcelFileDescriptor? = try {
+                cache.withFile(url) { file ->
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+            } catch (e: Exception) {
+                lastError = e
+                null
+            }
+
+            coverId?.let { container.client.coverUrl(it, parsed.size, credentials) }?.let { url ->
+                openUrl(url)?.let { return it }
+            }
+            if (parsed.isAlbum) {
+                val infoUrls = try {
+                    runBlocking {
+                        kotlinx.coroutines.withTimeout(10_000L) {
+                            container.albums.albumInfoImageUrls(parsed.coverId)
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    emptyList()
+                }
+                if (container.client.artworkNamespace != namespace) {
+                    throw FileNotFoundException("Artwork account changed")
+                }
+                for (url in infoUrls) {
+                    openUrl(url)?.let { return it }
+                }
+            }
+            throw FileNotFoundException("Cover not available").apply {
+                if (lastError != null) initCause(lastError)
             }
         } catch (e: Exception) {
             throw FileNotFoundException("Cover not available").apply { initCause(e) }

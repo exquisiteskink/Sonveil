@@ -133,6 +133,79 @@ class AlbumRepositoryTest {
         assertEquals(snapshot, decoded)
     }
 
+    @Test fun albumInfoImagesFallbackToSameOriginCandidatesAndCache() = runBlocking {
+        MockWebServer().use { server ->
+            val requestedIds = mutableListOf<String?>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl?.encodedPath != "/rest/getAlbumInfo2") {
+                        return MockResponse().setResponseCode(404)
+                    }
+                    val id = request.requestUrl?.queryParameter("id")
+                    requestedIds += id
+                    val body = when (id) {
+                        "a1" -> """{"subsonic-response":{"status":"ok","version":"1.16.1","albumInfo":{
+                            "smallImageUrl":"http://localhost:${server.port}/play/art/small.jpg",
+                            "mediumImageUrl":"http://localhost:${server.port}/play/art/medium.jpg",
+                            "largeImageUrl":"http://localhost:${server.port}/play/art/large.jpg"
+                        }}}"""
+                        else -> """{"subsonic-response":{"status":"ok","version":"1.16.1","albumInfo":{
+                            "largeImageUrl":"https://external.example/cover.jpg"
+                        }}}"""
+                    }
+                    return MockResponse().setBody(body)
+                }
+            }
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            repo.groupForDisplay(listOf(album("a1"), album("a2")))
+
+            val urls = repo.albumInfoImageUrls("a2")
+            assertEquals(
+                listOf(
+                    "http://localhost:${server.port}/play/art/large.jpg",
+                    "http://localhost:${server.port}/play/art/medium.jpg",
+                    "http://localhost:${server.port}/play/art/small.jpg",
+                ),
+                urls,
+            )
+            assertEquals(listOf("a1"), requestedIds)
+            assertEquals(urls, repo.albumInfoImageUrls("a2"))
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test fun albumInfoImagesRejectExternalAndTryNextGroupMember() = runBlocking {
+        MockWebServer().use { server ->
+            val requestedIds = mutableListOf<String?>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.requestUrl?.encodedPath != "/rest/getAlbumInfo2") {
+                        return MockResponse().setResponseCode(404)
+                    }
+                    val id = request.requestUrl?.queryParameter("id")
+                    requestedIds += id
+                    val body = when (id) {
+                        "a1" -> """{"subsonic-response":{"status":"ok","version":"1.16.1","albumInfo":{
+                            "largeImageUrl":"https://external.example/cover.jpg"
+                        }}}"""
+                        else -> """{"subsonic-response":{"status":"ok","version":"1.16.1","albumInfo":{
+                            "mediumImageUrl":"http://localhost:${server.port}/play/art/medium.jpg"
+                        }}}"""
+                    }
+                    return MockResponse().setBody(body)
+                }
+            }
+            server.start()
+            val repo = AlbumRepository(clientFor(server))
+            repo.groupForDisplay(listOf(album("a1"), album("a2")))
+
+            val urls = repo.albumInfoImageUrls("a1")
+            assertEquals(listOf("http://localhost:${server.port}/play/art/medium.jpg"), urls)
+            assertEquals(listOf("a1", "a2"), requestedIds)
+        }
+    }
+
     @Test fun loadsAllGroupMembersAndDedupesSharedSongs() = runBlocking {
         MockWebServer().use { server ->
             serve(server, mapOf(

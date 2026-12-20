@@ -2,6 +2,8 @@
 
 Investigation date: 2026-10-02. Scope: proposal only; no application changes or GitHub publication.
 
+> Implementation status (2026-12-20): unified album grouping and the persistent full-library summary index are implemented. Album artwork now resolves library cover candidates, unified member/track covers, album IDs, and lazy same-origin `getAlbumInfo2` image URLs before showing a placeholder. Artist overrides, offline download group membership, and manual combine/keep-separate overrides remain open.
+
 ## Desired behavior
 
 - Album covers favor artwork from the user's library over automatically fetched images.

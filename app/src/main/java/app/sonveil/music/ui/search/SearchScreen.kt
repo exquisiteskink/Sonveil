@@ -80,6 +80,7 @@ private data class SearchSuggestion(
     val subtitle: String?,
     val icon: ImageVector,
     val coverArt: String? = null,
+    val albumId: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -431,7 +432,7 @@ private fun SuggestionRow(row: SearchSuggestion) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (row.coverArt != null) {
-            CoverArt(row.coverArt, Modifier.size(40.dp), row.title, corner = 4.dp, fallback = row.icon)
+            CoverArt(row.coverArt, Modifier.size(40.dp), row.title, corner = 4.dp, fallback = row.icon, albumId = row.albumId)
         } else {
             Icon(row.icon, null, tint = p.textSecondary, modifier = Modifier.size(40.dp).padding(8.dp))
         }
@@ -469,6 +470,7 @@ private fun buildSuggestions(
             subtitle = album.artist ?: "Album",
             icon = Icons.Rounded.Album,
             coverArt = album.coverArt,
+            albumId = album.id,
             onClick = { onAlbum(album.id) },
         )
     }
@@ -479,6 +481,7 @@ private fun buildSuggestions(
             subtitle = song.artist ?: "Song",
             icon = Icons.Rounded.MusicNote,
             coverArt = song.coverArt,
+            albumId = song.albumId,
             onClick = { onSong(song, result.song) },
         )
     }

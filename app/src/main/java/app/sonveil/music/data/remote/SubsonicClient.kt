@@ -163,6 +163,10 @@ class SubsonicClient(
         get("getAlbum", "id" to id).album
             ?: throw SubsonicException(70, "Album not found")
 
+    /** Server-mediated album info; artwork URLs are fallback candidates after library covers. */
+    suspend fun getAlbumInfo2(id: String): AlbumInfo =
+        get("getAlbumInfo2", "id" to id).albumInfo ?: AlbumInfo()
+
     suspend fun getTopSongs(artist: String, count: Int = 20): List<Song> =
         get("getTopSongs", "artist" to artist, "count" to count.toString())
             .topSongs?.song.orEmpty()

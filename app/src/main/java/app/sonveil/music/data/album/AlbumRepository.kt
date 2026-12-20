@@ -3,6 +3,7 @@ package app.sonveil.music.data.album
 import app.sonveil.music.data.remote.AlbumID3
 import app.sonveil.music.data.remote.AlbumWithSongs
 import app.sonveil.music.data.remote.SubsonicClient
+import app.sonveil.music.data.remote.allowedArtworkUrl
 import java.security.MessageDigest
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -16,7 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class AlbumGroupDetail(
     val album: AlbumWithSongs,
@@ -38,6 +41,8 @@ class AlbumRepository(
 ) {
     private val lock = Any()
     private val syncMutex = Mutex()
+    private val albumInfoMutex = Mutex()
+    private val albumInfoCache = mutableMapOf<String, List<String>>()
     private val _indexVersion = MutableStateFlow(0)
     val indexVersion: StateFlow<Int> = _indexVersion.asStateFlow()
     private var scopeKey: String? = null
@@ -215,6 +220,45 @@ class AlbumRepository(
         }
     }
 
+    /**
+     * Lazily resolves server album-info image URLs after all library cover candidates fail.
+     * Tries the album and any known group members; only same-origin URLs are accepted.
+     */
+    suspend fun albumInfoImageUrls(albumId: String): List<String> {
+        if (albumId.isBlank()) return emptyList()
+        val memberIds = groupForAlbum(albumId)?.albumIds ?: listOf(albumId)
+        albumInfoMutex.withLock {
+            val cached = synchronized(lock) { albumInfoCache[albumId] }
+            if (cached != null) return cached
+            val result = mutableListOf<String>()
+            for (id in memberIds) {
+                val info = withTimeoutOrNull(10_000L) {
+                    try {
+                        client.getAlbumInfo2(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (info == null) continue
+                val urls = info.imageUrls
+                    .mapNotNull { allowedArtworkUrl(it, client.credentials?.serverUrl) }
+                    .distinct()
+                if (urls.isNotEmpty()) {
+                    result.addAll(urls)
+                    break
+                }
+            }
+            val resolved = result.toList()
+            synchronized(lock) {
+                syncScopeLocked()
+                albumInfoCache[albumId] = resolved
+            }
+            return resolved
+        }
+    }
+
     private fun syncScopeLocked() {
         val current = client.credentials?.let {
             "${it.serverUrl.trimEnd('/')}|${it.username}|${it.authMode}|${it.apiKey}"
@@ -225,6 +269,7 @@ class AlbumRepository(
             lastFullSyncAt = 0L
             knownSummaries.clear()
             groupsByMember = emptyMap()
+            albumInfoCache.clear()
             indexDirty = true
             loadPersistedLocked()
         } else if (current != null && persistedScope != current) {

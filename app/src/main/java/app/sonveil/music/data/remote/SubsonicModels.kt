@@ -25,6 +25,7 @@ data class SubsonicEnvelope(
     val playlist: PlaylistWithSongs? = null,
     val searchResult3: SearchResult3? = null,
     val artistInfo2: ArtistInfo2? = null,
+    val albumInfo: AlbumInfo? = null,
     val topSongs: SongsWrap? = null,
     val genres: GenresWrap? = null,
     val songsByGenre: SongsWrap? = null,
@@ -218,6 +219,24 @@ data class ArtistInfo2(
     @Serializable(with = SimilarArtistListSerializer::class)
     val similarArtist: List<SimilarArtist> = emptyList(),
 )
+
+@Serializable
+data class AlbumInfo(
+    val notes: String? = null,
+    val musicBrainzId: String? = null,
+    val lastFmUrl: String? = null,
+    val smallImageUrl: String? = null,
+    val mediumImageUrl: String? = null,
+    val largeImageUrl: String? = null,
+) {
+    /** Largest-to-smallest server-supplied image candidates, skipping blanks. */
+    val imageUrls: List<String>
+        get() = listOfNotNull(
+            largeImageUrl?.trim()?.takeIf { it.isNotEmpty() },
+            mediumImageUrl?.trim()?.takeIf { it.isNotEmpty() },
+            smallImageUrl?.trim()?.takeIf { it.isNotEmpty() },
+        )
+}
 
 @Serializable
 data class SimilarArtist(
